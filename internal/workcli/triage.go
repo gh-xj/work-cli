@@ -27,7 +27,7 @@ func (c *TriageAcceptCmd) Run(globals *CLI) error {
 	if err != nil {
 		return err
 	}
-	item, err := store.AcceptInboxItem(context.Background(), acceptInboxItemInput{
+	result, err := store.AcceptInboxItem(context.Background(), acceptInboxItemInput{
 		ID: c.ID,
 		Options: work.AcceptInboxOptions{
 			Title:       c.Title,
@@ -42,11 +42,13 @@ func (c *TriageAcceptCmd) Run(globals *CLI) error {
 	if err != nil {
 		return err
 	}
+	item := result.Item
 	out := globals.stdout()
 	if globals.JSON {
 		payload := map[string]any{
-			"store": globals.Store,
-			"item":  item,
+			"store":   globals.Store,
+			"item":    item,
+			"attempt": result.Attempt,
 		}
 		if workspace := workspacePayload(globals.Store, item); workspace != nil {
 			payload["workspace"] = workspace
@@ -54,7 +56,7 @@ func (c *TriageAcceptCmd) Run(globals *CLI) error {
 		return emitJSON(out, payload)
 	}
 	if id := fieldString(item, "ID", "Id"); id != "" {
-		_, err = fmt.Fprintf(out, "accepted %s\n", id)
+		_, err = fmt.Fprintf(out, "accepted %s (%s)\n", id, result.Attempt.Path)
 		return err
 	}
 	return printRecord(out, item)

@@ -143,7 +143,7 @@ func TestExecuteTriageAcceptMapsID(t *testing.T) {
 	fake, restore := installFakeStore(t)
 	defer restore()
 
-	code, _, stderr := runWork(t, "triage", "accept", "inbox-1", "--type", "research")
+	code, stdout, stderr := runWork(t, "--json", "triage", "accept", "inbox-1", "--type", "research")
 	if code != appctx.ExitSuccess {
 		t.Fatalf("expected exit 0, got %d (stderr=%q)", code, stderr)
 	}
@@ -156,13 +156,22 @@ func TestExecuteTriageAcceptMapsID(t *testing.T) {
 	if fake.acceptInput.Options.Type != "research" {
 		t.Fatalf("expected type to be mapped, got %#v", fake.acceptInput)
 	}
+	var payload struct {
+		Attempt work.AttemptRecord `json:"attempt"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
+		t.Fatalf("unmarshal stdout: %v (stdout=%q)", err, stdout)
+	}
+	if payload.Attempt.Action != "triage_accept" || payload.Attempt.Path == "" {
+		t.Fatalf("unexpected attempt payload: %#v", payload.Attempt)
+	}
 }
 
 func TestExecuteNewMapsTitle(t *testing.T) {
 	fake, restore := installFakeStore(t)
 	defer restore()
 
-	code, _, stderr := runWork(t, "new", "ship v0", "--type", "research")
+	code, stdout, stderr := runWork(t, "--json", "new", "ship v0", "--type", "research")
 	if code != appctx.ExitSuccess {
 		t.Fatalf("expected exit 0, got %d (stderr=%q)", code, stderr)
 	}
@@ -174,6 +183,15 @@ func TestExecuteNewMapsTitle(t *testing.T) {
 	}
 	if fake.createInput.Type != "research" {
 		t.Fatalf("expected type to be mapped, got %#v", fake.createInput)
+	}
+	var payload struct {
+		Attempt work.AttemptRecord `json:"attempt"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
+		t.Fatalf("unmarshal stdout: %v (stdout=%q)", err, stdout)
+	}
+	if payload.Attempt.Action != "new" || payload.Attempt.Path == "" {
+		t.Fatalf("unexpected attempt payload: %#v", payload.Attempt)
 	}
 }
 
@@ -203,6 +221,25 @@ func TestExecuteClaimMapsLeaseInput(t *testing.T) {
 	}
 }
 
+func TestExecuteClaimJSONIncludesAttempt(t *testing.T) {
+	_, restore := installFakeStore(t)
+	defer restore()
+
+	code, stdout, stderr := runWork(t, "--json", "claim", "W-0001", "--actor", "agent:codex:test")
+	if code != appctx.ExitSuccess {
+		t.Fatalf("expected exit 0, got %d (stderr=%q)", code, stderr)
+	}
+	var payload struct {
+		Attempt work.AttemptRecord `json:"attempt"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
+		t.Fatalf("unmarshal stdout: %v (stdout=%q)", err, stdout)
+	}
+	if payload.Attempt.Action != "claim" || payload.Attempt.Path == "" {
+		t.Fatalf("unexpected attempt payload: %#v", payload.Attempt)
+	}
+}
+
 func TestExecuteDoneMapsCompletionInput(t *testing.T) {
 	fake, restore := installFakeStore(t)
 	defer restore()
@@ -227,13 +264,17 @@ func TestExecuteDoneMapsCompletionInput(t *testing.T) {
 		t.Fatalf("unexpected done evidence: %#v", fake.doneInput.Evidence)
 	}
 	var payload struct {
-		Result work.DoneWorkItemResult `json:"result"`
+		Result  work.DoneWorkItemResult `json:"result"`
+		Attempt work.AttemptRecord      `json:"attempt"`
 	}
 	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
 		t.Fatalf("unmarshal stdout: %v (stdout=%q)", err, stdout)
 	}
 	if payload.Result.Item.Status != work.WorkStatusDone || !payload.Result.LeaseReleased {
 		t.Fatalf("unexpected done payload: %#v", payload.Result)
+	}
+	if payload.Attempt.Action != "done" || payload.Attempt.Path == "" {
+		t.Fatalf("unexpected done attempt payload: %#v", payload.Attempt)
 	}
 }
 
@@ -414,22 +455,48 @@ func (f *fakeWorkStore) GetInboxItem(_ context.Context, id string) (work.InboxIt
 	return work.InboxItem{}, nil
 }
 
-func (f *fakeWorkStore) AcceptInboxItem(_ context.Context, input acceptInboxItemInput) (work.WorkItem, error) {
+func (f *fakeWorkStore) AcceptInboxItem(_ context.Context, input acceptInboxItemInput) (work.AcceptInboxItemResult, error) {
 	f.acceptCalled = true
 	f.acceptInput = input
-	return work.WorkItem{}, nil
+	return work.AcceptInboxItemResult{
+		Item: work.WorkItem{ID: "W-0001", Type: input.Options.Type},
+		Attempt: work.AttemptRecord{
+			Path:      "/tmp/.work/spaces/W-0001/attempts/triage_accept.yaml",
+			Action:    "triage_accept",
+			CreatedAt: time.Date(2026, 4, 29, 13, 0, 0, 0, time.UTC),
+		},
+	}, nil
 }
 
-func (f *fakeWorkStore) CreateWorkItem(_ context.Context, input work.WorkItemInput) (work.WorkItem, error) {
+func (f *fakeWorkStore) CreateWorkItem(_ context.Context, input work.WorkItemInput) (work.CreateWorkItemResult, error) {
 	f.createCalled = true
 	f.createInput = input
-	return work.WorkItem{}, nil
+	return work.CreateWorkItemResult{
+		Item: work.WorkItem{ID: "W-0001", Type: input.Type},
+		Attempt: work.AttemptRecord{
+			Path:      "/tmp/.work/spaces/W-0001/attempts/new.yaml",
+			Action:    "new",
+			CreatedAt: time.Date(2026, 4, 29, 13, 0, 0, 0, time.UTC),
+		},
+	}, nil
 }
 
-func (f *fakeWorkStore) ClaimWorkItem(_ context.Context, input work.ClaimWorkItemInput) (work.WorkLease, error) {
+func (f *fakeWorkStore) ClaimWorkItem(_ context.Context, input work.ClaimWorkItemInput) (work.ClaimWorkItemResult, error) {
 	f.claimCalled = true
 	f.claimInput = input
-	return work.WorkLease{WorkItemID: input.ID, Actor: input.Actor, Session: input.Session, ExpiresAt: time.Date(2026, 4, 29, 13, 0, 0, 0, time.UTC)}, nil
+	return work.ClaimWorkItemResult{
+		Lease: work.WorkLease{
+			WorkItemID: input.ID,
+			Actor:      input.Actor,
+			Session:    input.Session,
+			ExpiresAt:  time.Date(2026, 4, 29, 13, 0, 0, 0, time.UTC),
+		},
+		Attempt: work.AttemptRecord{
+			Path:      "/tmp/.work/spaces/" + input.ID + "/attempts/claim.yaml",
+			Action:    "claim",
+			CreatedAt: time.Date(2026, 4, 29, 13, 0, 0, 0, time.UTC),
+		},
+	}, nil
 }
 
 func (f *fakeWorkStore) DoneWorkItem(_ context.Context, input work.DoneWorkItemInput) (work.DoneWorkItemResult, error) {
@@ -444,6 +511,11 @@ func (f *fakeWorkStore) DoneWorkItem(_ context.Context, input work.DoneWorkItemI
 		},
 		LeaseReleased:  true,
 		CompletionPath: "/tmp/.work/spaces/" + input.ID + "/completion.md",
+		Attempt: work.AttemptRecord{
+			Path:      "/tmp/.work/spaces/" + input.ID + "/attempts/done.yaml",
+			Action:    "done",
+			CreatedAt: completedAt,
+		},
 	}, nil
 }
 

@@ -9,8 +9,8 @@ const (
 )
 
 const (
-	// CurrentRecordSchemaVersion is the durable YAML schema version for inbox
-	// and work item records.
+	// CurrentRecordSchemaVersion is the durable YAML schema version for work
+	// store records.
 	CurrentRecordSchemaVersion = 1
 )
 
@@ -108,6 +108,26 @@ type WorkLease struct {
 	ExpiresAt  time.Time `yaml:"expires_at" json:"expires_at"`
 }
 
+// WorkAttempt is an append-only action record for work item mutations.
+type WorkAttempt struct {
+	SchemaVersion int               `yaml:"schema_version" json:"schema_version"`
+	Action        string            `yaml:"action" json:"action"`
+	Outcome       string            `yaml:"outcome" json:"outcome"`
+	WorkItemID    string            `yaml:"work_item_id" json:"work_item_id"`
+	Actor         *Actor            `yaml:"actor,omitempty" json:"actor,omitempty"`
+	Session       *Session          `yaml:"session,omitempty" json:"session,omitempty"`
+	CreatedAt     time.Time         `yaml:"created_at" json:"created_at"`
+	Input         map[string]string `yaml:"input,omitempty" json:"input,omitempty"`
+	Result        map[string]string `yaml:"result,omitempty" json:"result,omitempty"`
+}
+
+// AttemptRecord points at a persisted attempt file.
+type AttemptRecord struct {
+	Path      string    `json:"path"`
+	Action    string    `json:"action"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // WorkPolicy is the agent-facing policy attached to a work type.
 type WorkPolicy struct {
 	WorkItemID string `yaml:"work_item_id" json:"work_item_id"`
@@ -160,6 +180,25 @@ type ClaimWorkItemInput struct {
 	TTL     time.Duration
 }
 
+// CreateWorkItemResult describes the durable effects of creating a work item.
+type CreateWorkItemResult struct {
+	Item    WorkItem      `json:"item"`
+	Attempt AttemptRecord `json:"attempt"`
+}
+
+// AcceptInboxItemResult describes the durable effects of accepting an inbox
+// item into a work item.
+type AcceptInboxItemResult struct {
+	Item    WorkItem      `json:"item"`
+	Attempt AttemptRecord `json:"attempt"`
+}
+
+// ClaimWorkItemResult describes the durable effects of claiming a work item.
+type ClaimWorkItemResult struct {
+	Lease   WorkLease     `json:"lease"`
+	Attempt AttemptRecord `json:"attempt"`
+}
+
 // DoneWorkItemInput describes a request to mark a work item complete.
 type DoneWorkItemInput struct {
 	ID       string
@@ -169,9 +208,10 @@ type DoneWorkItemInput struct {
 
 // DoneWorkItemResult describes the durable effects of marking work complete.
 type DoneWorkItemResult struct {
-	Item           WorkItem `json:"item"`
-	LeaseReleased  bool     `json:"lease_released"`
-	CompletionPath string   `json:"completion_path,omitempty"`
+	Item           WorkItem      `json:"item"`
+	LeaseReleased  bool          `json:"lease_released"`
+	CompletionPath string        `json:"completion_path,omitempty"`
+	Attempt        AttemptRecord `json:"attempt"`
 }
 
 // AcceptInboxOptions controls how an inbox item becomes a work item.

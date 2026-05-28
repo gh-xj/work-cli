@@ -30,7 +30,7 @@ func (c *ClaimCmd) Run(globals *CLI) error {
 	if err != nil {
 		return err
 	}
-	lease, err := store.ClaimWorkItem(context.Background(), work.ClaimWorkItemInput{
+	result, err := store.ClaimWorkItem(context.Background(), work.ClaimWorkItemInput{
 		ID: c.ID,
 		Actor: work.Actor{
 			ID:   actorID,
@@ -42,14 +42,16 @@ func (c *ClaimCmd) Run(globals *CLI) error {
 	if err != nil {
 		return err
 	}
+	lease := result.Lease
 	out := globals.stdout()
 	if globals.JSON {
 		return emitJSON(out, map[string]any{
-			"store": globals.Store,
-			"lease": lease,
+			"store":   globals.Store,
+			"lease":   lease,
+			"attempt": result.Attempt,
 		})
 	}
-	_, err = fmt.Fprintf(out, "claimed %s until %s\n", lease.WorkItemID, lease.ExpiresAt.Format(time.RFC3339))
+	_, err = fmt.Fprintf(out, "claimed %s until %s (%s)\n", lease.WorkItemID, lease.ExpiresAt.Format(time.RFC3339), result.Attempt.Path)
 	return err
 }
 

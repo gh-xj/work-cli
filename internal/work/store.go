@@ -205,10 +205,20 @@ func (s *Store) GetInboxItem(id string) (InboxItem, error) {
 // AcceptInboxItem turns an inbox item into a work item and marks the inbox item
 // accepted.
 func (s *Store) AcceptInboxItem(id string, opts AcceptInboxOptions) (WorkItem, error) {
-	if !inboxIDPattern.MatchString(id) {
-		return WorkItem{}, fmt.Errorf("invalid inbox id %q", id)
+	result, err := s.AcceptInboxItemDetailed(id, opts)
+	if err != nil {
+		return WorkItem{}, err
 	}
-	var workItem WorkItem
+	return result.Item, nil
+}
+
+// AcceptInboxItemDetailed turns an inbox item into a work item, marks the
+// inbox item accepted, and appends a mutation attempt record.
+func (s *Store) AcceptInboxItemDetailed(id string, opts AcceptInboxOptions) (AcceptInboxItemResult, error) {
+	if !inboxIDPattern.MatchString(id) {
+		return AcceptInboxItemResult{}, fmt.Errorf("invalid inbox id %q", id)
+	}
+	var result AcceptInboxItemResult
 	err := s.withMutationLock(func() error {
 		if err := s.ensureInitialized(); err != nil {
 			return err
@@ -225,8 +235,24 @@ func (s *Store) AcceptInboxItem(id string, opts AcceptInboxOptions) (WorkItem, e
 		if existing, ok, err := s.findWorkItemBySourceInboxID(id); err != nil {
 			return err
 		} else if ok {
-			workItem = existing
-			return s.markInboxAccepted(inbox, existing.ID)
+			if err := s.markInboxAccepted(inbox, existing.ID); err != nil {
+				return err
+			}
+			attempt, err := s.writeAttemptRecord(existing.ID, workAttemptInput{
+				Action: "triage_accept",
+				Input: map[string]string{
+					"inbox_id": id,
+				},
+				Result: map[string]string{
+					"accepted_as": existing.ID,
+					"reused":      "true",
+				},
+			})
+			if err != nil {
+				return err
+			}
+			result = AcceptInboxItemResult{Item: existing, Attempt: attempt}
+			return nil
 		}
 
 		title := strings.TrimSpace(opts.Title)
@@ -249,27 +275,75 @@ func (s *Store) AcceptInboxItem(id string, opts AcceptInboxOptions) (WorkItem, e
 			SourceInboxID: inbox.ID,
 			Metadata:      cloneStringMap(opts.Metadata),
 		}
-		workItem, err = s.createWorkItemLocked(input)
+		workItem, err := s.createWorkItemLocked(input)
 		if err != nil {
 			return err
 		}
-		return s.markInboxAccepted(inbox, workItem.ID)
+		if err := s.markInboxAccepted(inbox, workItem.ID); err != nil {
+			return err
+		}
+		attempt, err := s.writeAttemptRecord(workItem.ID, workAttemptInput{
+			Action: "triage_accept",
+			Input: map[string]string{
+				"inbox_id":  id,
+				"status":    string(workItem.Status),
+				"priority":  workItem.Priority,
+				"area":      workItem.Area,
+				"work_type": workItem.Type,
+			},
+			Result: map[string]string{
+				"accepted_as": workItem.ID,
+			},
+		})
+		if err != nil {
+			return err
+		}
+		result = AcceptInboxItemResult{Item: workItem, Attempt: attempt}
+		return nil
 	})
-	return workItem, err
+	return result, err
 }
 
 // CreateWorkItem creates a work item directly, bypassing the inbox.
 func (s *Store) CreateWorkItem(input WorkItemInput) (WorkItem, error) {
-	var item WorkItem
+	result, err := s.CreateWorkItemDetailed(input)
+	if err != nil {
+		return WorkItem{}, err
+	}
+	return result.Item, nil
+}
+
+// CreateWorkItemDetailed creates a work item directly and appends a mutation
+// attempt record.
+func (s *Store) CreateWorkItemDetailed(input WorkItemInput) (CreateWorkItemResult, error) {
+	var result CreateWorkItemResult
 	err := s.withMutationLock(func() error {
 		if err := s.ensureInitialized(); err != nil {
 			return err
 		}
-		var err error
-		item, err = s.createWorkItemLocked(input)
-		return err
+		item, err := s.createWorkItemLocked(input)
+		if err != nil {
+			return err
+		}
+		attempt, err := s.writeAttemptRecord(item.ID, workAttemptInput{
+			Action: "new",
+			Input: map[string]string{
+				"status":    string(item.Status),
+				"priority":  item.Priority,
+				"area":      item.Area,
+				"work_type": item.Type,
+			},
+			Result: map[string]string{
+				"work_item_id": item.ID,
+			},
+		})
+		if err != nil {
+			return err
+		}
+		result = CreateWorkItemResult{Item: item, Attempt: attempt}
+		return nil
 	})
-	return item, err
+	return result, err
 }
 
 // ListWorkItems returns work items matching filter, sorted by ID.
@@ -353,8 +427,24 @@ func (s *Store) DoneWorkItem(input DoneWorkItemInput) (DoneWorkItemResult, error
 		if err != nil {
 			return err
 		}
+		attempt, err := s.writeAttemptRecord(id, workAttemptInput{
+			Action: "done",
+			Input: map[string]string{
+				"summary":        strings.TrimSpace(input.Summary),
+				"evidence_count": strconv.Itoa(len(trimStrings(input.Evidence))),
+			},
+			Result: map[string]string{
+				"status":          string(item.Status),
+				"lease_released":  strconv.FormatBool(result.LeaseReleased),
+				"completion_path": completionPath,
+			},
+		})
+		if err != nil {
+			return err
+		}
 		result.Item = item
 		result.CompletionPath = completionPath
+		result.Attempt = attempt
 		return nil
 	})
 	return result, err
@@ -852,6 +942,10 @@ func (s *Store) lockPath() string {
 	return filepath.Join(s.root, ".lock")
 }
 
+func (s *Store) attemptsDir(id string) string {
+	return filepath.Join(s.workItemSpacePath(id), "attempts")
+}
+
 func (s *Store) inboxPath(id string) string {
 	return filepath.Join(s.inboxDir(), id+".yaml")
 }
@@ -862,6 +956,47 @@ func (s *Store) workItemPath(id string) string {
 
 func (s *Store) workItemSpacePath(id string) string {
 	return filepath.Join(s.spacesDir(), id)
+}
+
+type workAttemptInput struct {
+	Action  string
+	Actor   *Actor
+	Session *Session
+	Input   map[string]string
+	Result  map[string]string
+}
+
+func (s *Store) writeAttemptRecord(workItemID string, input workAttemptInput) (AttemptRecord, error) {
+	now := s.timestamp()
+	attempt := WorkAttempt{
+		SchemaVersion: CurrentRecordSchemaVersion,
+		Action:        strings.TrimSpace(input.Action),
+		Outcome:       "success",
+		WorkItemID:    strings.TrimSpace(workItemID),
+		Actor:         cloneActor(input.Actor),
+		Session:       cloneSession(input.Session),
+		CreatedAt:     now,
+		Input:         cleanStringMap(input.Input),
+		Result:        cleanStringMap(input.Result),
+	}
+	if attempt.Action == "" {
+		return AttemptRecord{}, errors.New("attempt action is required")
+	}
+	if attempt.WorkItemID == "" {
+		return AttemptRecord{}, errors.New("attempt work item id is required")
+	}
+	filename := now.Format("20060102T150405.000000000Z07:00")
+	filename = strings.ReplaceAll(filename, ":", "")
+	filename += "-" + attempt.Action + ".yaml"
+	path := filepath.Join(s.attemptsDir(attempt.WorkItemID), filename)
+	if err := writeYAMLFile(path, attempt); err != nil {
+		return AttemptRecord{}, err
+	}
+	return AttemptRecord{
+		Path:      path,
+		Action:    attempt.Action,
+		CreatedAt: attempt.CreatedAt,
+	}, nil
 }
 
 func cloneStrings(in []string) []string {
@@ -893,6 +1028,41 @@ func cloneStringMap(in map[string]string) map[string]string {
 		out[k] = v
 	}
 	return out
+}
+
+func cleanStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		if k == "" || v == "" {
+			continue
+		}
+		out[k] = v
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func cloneActor(in *Actor) *Actor {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	return &out
+}
+
+func cloneSession(in *Session) *Session {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	return &out
 }
 
 func mergeStrings(a, b []string) []string {

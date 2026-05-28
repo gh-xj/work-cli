@@ -11,9 +11,9 @@ type workStore interface {
 	AddInboxItem(context.Context, work.InboxItemInput) (work.InboxItem, error)
 	ListInbox(context.Context) ([]work.InboxItem, error)
 	GetInboxItem(context.Context, string) (work.InboxItem, error)
-	AcceptInboxItem(context.Context, acceptInboxItemInput) (work.WorkItem, error)
-	CreateWorkItem(context.Context, work.WorkItemInput) (work.WorkItem, error)
-	ClaimWorkItem(context.Context, work.ClaimWorkItemInput) (work.WorkLease, error)
+	AcceptInboxItem(context.Context, acceptInboxItemInput) (work.AcceptInboxItemResult, error)
+	CreateWorkItem(context.Context, work.WorkItemInput) (work.CreateWorkItemResult, error)
+	ClaimWorkItem(context.Context, work.ClaimWorkItemInput) (work.ClaimWorkItemResult, error)
 	DoneWorkItem(context.Context, work.DoneWorkItemInput) (work.DoneWorkItemResult, error)
 	Migrate(context.Context, work.MigrateInput) (work.MigrationResult, error)
 	ListView(context.Context, string) (work.ViewResult, error)
@@ -55,16 +55,16 @@ func (s domainStore) GetInboxItem(_ context.Context, id string) (work.InboxItem,
 	return s.store.GetInboxItem(id)
 }
 
-func (s domainStore) AcceptInboxItem(_ context.Context, input acceptInboxItemInput) (work.WorkItem, error) {
-	return s.store.AcceptInboxItem(input.ID, input.Options)
+func (s domainStore) AcceptInboxItem(_ context.Context, input acceptInboxItemInput) (work.AcceptInboxItemResult, error) {
+	return s.store.AcceptInboxItemDetailed(input.ID, input.Options)
 }
 
-func (s domainStore) CreateWorkItem(_ context.Context, input work.WorkItemInput) (work.WorkItem, error) {
-	return s.store.CreateWorkItem(input)
+func (s domainStore) CreateWorkItem(_ context.Context, input work.WorkItemInput) (work.CreateWorkItemResult, error) {
+	return s.store.CreateWorkItemDetailed(input)
 }
 
-func (s domainStore) ClaimWorkItem(_ context.Context, input work.ClaimWorkItemInput) (work.WorkLease, error) {
-	return s.store.ClaimWorkItem(input)
+func (s domainStore) ClaimWorkItem(_ context.Context, input work.ClaimWorkItemInput) (work.ClaimWorkItemResult, error) {
+	return s.store.ClaimWorkItemDetailed(input)
 }
 
 func (s domainStore) DoneWorkItem(_ context.Context, input work.DoneWorkItemInput) (work.DoneWorkItemResult, error) {

@@ -178,6 +178,15 @@ func TestAcceptInboxItemCreatesWorkItemAndMarksInboxAccepted(t *testing.T) {
 	if accepted.Status != InboxStatusAccepted || accepted.AcceptedAs != "W-0001" || accepted.AcceptedAt == nil {
 		t.Fatalf("expected accepted inbox marker, got %#v", accepted)
 	}
+	attemptYAML, err := readAttemptByAction(t, store, "W-0001", "triage_accept")
+	if err != nil {
+		t.Fatalf("read triage attempt yaml: %v", err)
+	}
+	for _, want := range []string{"action: triage_accept", "work_item_id: W-0001", "inbox_id: IN-0001", "accepted_as: W-0001"} {
+		if !bytes.Contains(attemptYAML, []byte(want)) {
+			t.Fatalf("expected triage attempt to contain %q, got:\n%s", want, attemptYAML)
+		}
+	}
 
 	got, err := store.GetWorkItem(item.ID)
 	if err != nil {
@@ -358,6 +367,15 @@ func TestCreateListAndGetWorkItems(t *testing.T) {
 	if got.ID != "W-0002" || got.Title != "Ship docs" {
 		t.Fatalf("unexpected W-0002: %#v", got)
 	}
+	attemptYAML, err := readAttemptByAction(t, store, "W-0001", "new")
+	if err != nil {
+		t.Fatalf("read new attempt yaml: %v", err)
+	}
+	for _, want := range []string{"action: new", "work_item_id: W-0001", "status: active", "area: cli"} {
+		if !bytes.Contains(attemptYAML, []byte(want)) {
+			t.Fatalf("expected new attempt to contain %q, got:\n%s", want, attemptYAML)
+		}
+	}
 }
 
 func TestClaimWorkItemCreatesLease(t *testing.T) {
@@ -405,6 +423,15 @@ func TestClaimWorkItemCreatesLease(t *testing.T) {
 		!bytes.Contains(leaseYAML, []byte("kind: agent")) ||
 		!bytes.Contains(leaseYAML, []byte("thread_id: thread-1")) {
 		t.Fatalf("expected lease YAML to contain persisted fields, got:\n%s", leaseYAML)
+	}
+	attemptYAML, err := readAttemptByAction(t, store, item.ID, "claim")
+	if err != nil {
+		t.Fatalf("read claim attempt yaml: %v", err)
+	}
+	for _, want := range []string{"action: claim", "work_item_id: W-0001", "ttl: 1h0m0s", "id: agent:codex:xj-mac"} {
+		if !bytes.Contains(attemptYAML, []byte(want)) {
+			t.Fatalf("expected claim attempt to contain %q, got:\n%s", want, attemptYAML)
+		}
 	}
 }
 
@@ -563,6 +590,15 @@ func TestDoneWorkItemMarksDoneReleasesLeaseAndWritesCompletion(t *testing.T) {
 	}
 	if !bytes.Contains(itemYAML, []byte("status: done")) || !bytes.Contains(itemYAML, []byte("completed_at:")) {
 		t.Fatalf("expected item yaml to record done status and completed_at, got:\n%s", itemYAML)
+	}
+	attemptYAML, err := readAttemptByAction(t, store, item.ID, "done")
+	if err != nil {
+		t.Fatalf("read done attempt yaml: %v", err)
+	}
+	for _, want := range []string{"action: done", "work_item_id: W-0001", "lease_released: \"true\"", "evidence_count: \"2\""} {
+		if !bytes.Contains(attemptYAML, []byte(want)) {
+			t.Fatalf("expected done attempt to contain %q, got:\n%s", want, attemptYAML)
+		}
 	}
 }
 
@@ -885,6 +921,18 @@ func newInitializedTestStore(t *testing.T) *Store {
 		t.Fatalf("Init() error = %v", err)
 	}
 	return store
+}
+
+func readAttemptByAction(t *testing.T, store *Store, workItemID, action string) ([]byte, error) {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(store.Root(), "spaces", workItemID, "attempts", "*-"+action+".yaml"))
+	if err != nil {
+		return nil, err
+	}
+	if len(matches) != 1 {
+		t.Fatalf("expected exactly one %s attempt for %s, got %v", action, workItemID, matches)
+	}
+	return os.ReadFile(matches[0])
 }
 
 func newTestStore(t *testing.T) *Store {

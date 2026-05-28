@@ -11,19 +11,29 @@ import (
 
 // ClaimWorkItem writes or renews a time-bounded lease for a work item.
 func (s *Store) ClaimWorkItem(input ClaimWorkItemInput) (WorkLease, error) {
-	id := strings.TrimSpace(input.ID)
-	if !workIDPattern.MatchString(id) {
-		return WorkLease{}, fmt.Errorf("invalid work item id %q", input.ID)
-	}
-	actor, err := normalizeActor(input.Actor)
+	result, err := s.ClaimWorkItemDetailed(input)
 	if err != nil {
 		return WorkLease{}, err
 	}
+	return result.Lease, nil
+}
+
+// ClaimWorkItemDetailed writes or renews a time-bounded lease for a work item
+// and appends a mutation attempt record.
+func (s *Store) ClaimWorkItemDetailed(input ClaimWorkItemInput) (ClaimWorkItemResult, error) {
+	id := strings.TrimSpace(input.ID)
+	if !workIDPattern.MatchString(id) {
+		return ClaimWorkItemResult{}, fmt.Errorf("invalid work item id %q", input.ID)
+	}
+	actor, err := normalizeActor(input.Actor)
+	if err != nil {
+		return ClaimWorkItemResult{}, err
+	}
 	if input.TTL <= 0 {
-		return WorkLease{}, errors.New("claim ttl must be positive")
+		return ClaimWorkItemResult{}, errors.New("claim ttl must be positive")
 	}
 
-	var lease WorkLease
+	var result ClaimWorkItemResult
 	err = s.withMutationLock(func() error {
 		if err := s.ensureInitialized(); err != nil {
 			return err
@@ -39,16 +49,34 @@ func (s *Store) ClaimWorkItem(input ClaimWorkItemInput) (WorkLease, error) {
 			return fmt.Errorf("%w: %s held by %s until %s", ErrAlreadyClaimed, id, existing.Actor.ID, existing.ExpiresAt.Format(time.RFC3339))
 		}
 
-		lease = WorkLease{
+		lease := WorkLease{
 			WorkItemID: id,
 			Actor:      actor,
 			Session:    normalizeSession(input.Session),
 			AcquiredAt: now,
 			ExpiresAt:  now.Add(input.TTL),
 		}
-		return writeYAMLFile(s.workLeasePath(id), lease)
+		if err := writeYAMLFile(s.workLeasePath(id), lease); err != nil {
+			return err
+		}
+		attempt, err := s.writeAttemptRecord(id, workAttemptInput{
+			Action:  "claim",
+			Actor:   &lease.Actor,
+			Session: lease.Session,
+			Input: map[string]string{
+				"ttl": input.TTL.String(),
+			},
+			Result: map[string]string{
+				"expires_at": lease.ExpiresAt.Format(time.RFC3339),
+			},
+		})
+		if err != nil {
+			return err
+		}
+		result = ClaimWorkItemResult{Lease: lease, Attempt: attempt}
+		return nil
 	})
-	return lease, err
+	return result, err
 }
 
 // GetWorkLease returns the active lease for a work item, if one exists.

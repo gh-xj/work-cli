@@ -29,10 +29,11 @@ func (c *DoneCmd) Run(globals *CLI) error {
 	out := globals.stdout()
 	if globals.JSON {
 		return emitJSON(out, map[string]any{
-			"store":  globals.Store,
-			"result": result,
+			"store":   globals.Store,
+			"result":  result,
+			"attempt": result.Attempt,
 		})
 	}
-	_, err = fmt.Fprintf(out, "completed %s\n", result.Item.ID)
+	_, err = fmt.Fprintf(out, "completed %s (%s)\n", result.Item.ID, result.Attempt.Path)
 	return err
 }

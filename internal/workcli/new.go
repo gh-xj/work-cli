@@ -22,7 +22,7 @@ func (c *NewCmd) Run(globals *CLI) error {
 	if err != nil {
 		return err
 	}
-	item, err := store.CreateWorkItem(context.Background(), work.WorkItemInput{
+	result, err := store.CreateWorkItem(context.Background(), work.WorkItemInput{
 		Title:       c.Title,
 		Type:        c.Type,
 		Description: c.Description,
@@ -34,11 +34,13 @@ func (c *NewCmd) Run(globals *CLI) error {
 	if err != nil {
 		return err
 	}
+	item := result.Item
 	out := globals.stdout()
 	if globals.JSON {
 		payload := map[string]any{
-			"store": globals.Store,
-			"item":  item,
+			"store":   globals.Store,
+			"item":    item,
+			"attempt": result.Attempt,
 		}
 		if workspace := workspacePayload(globals.Store, item); workspace != nil {
 			payload["workspace"] = workspace
@@ -46,7 +48,7 @@ func (c *NewCmd) Run(globals *CLI) error {
 		return emitJSON(out, payload)
 	}
 	if id := fieldString(item, "ID", "Id"); id != "" {
-		_, err = fmt.Fprintf(out, "created %s\n", id)
+		_, err = fmt.Fprintf(out, "created %s (%s)\n", id, result.Attempt.Path)
 		return err
 	}
 	return printRecord(out, item)
