@@ -338,6 +338,11 @@ func (s *Store) DoneWorkItem(input DoneWorkItemInput) (DoneWorkItemResult, error
 			completedAt := now
 			item.CompletedAt = &completedAt
 		}
+		// Persist requested evidence before closing the item or releasing its lease.
+		completionPath, err := s.writeCompletionNote(id, input, now)
+		if err != nil {
+			return err
+		}
 		if err := writeYAMLFile(s.workItemPath(id), item); err != nil {
 			return err
 		}
@@ -348,10 +353,6 @@ func (s *Store) DoneWorkItem(input DoneWorkItemInput) (DoneWorkItemResult, error
 			}
 		} else {
 			result.LeaseReleased = true
-		}
-		completionPath, err := s.writeCompletionNote(id, input, now)
-		if err != nil {
-			return err
 		}
 		result.Item = item
 		result.CompletionPath = completionPath
