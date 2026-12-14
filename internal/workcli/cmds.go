@@ -1,0 +1,379 @@
+package workcli
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/gh-xj/work-cli/internal/appctx"
+	"github.com/gh-xj/work-cli/internal/work"
+)
+
+type InitCmd struct{}
+
+func (c *InitCmd) Run(g *CLI) error {
+	if err := g.store().Init(); err != nil {
+		return err
+	}
+	if g.JSON {
+		return g.emit(map[string]any{"store": g.Store, "initialized": true})
+	}
+	_, err := fmt.Fprintf(g.stdout(), "initialized %s\n", g.Store)
+	return err
+}
+
+type NewCmd struct {
+	Title  string   `arg:"" help:"item title"`
+	Assign []string `arg:"" optional:"" help:"key=value assignments, as for set"`
+}
+
+func (c *NewCmd) Run(g *CLI) error {
+	it, err := g.store().Create(c.Title, g.write(c.Assign))
+	if err != nil {
+		return err
+	}
+	return g.printItem(it, it.ID)
+}
+
+type SetCmd struct {
+	ID     string   `arg:"" help:"item id"`
+	Assign []string `arg:"" help:"key=value (empty value removes), list=a,b, list+=v, list-=v"`
+	Force  bool     `help:"write even if someone else holds an unexpired claim"`
+}
+
+func (c *SetCmd) Run(g *CLI) error {
+	w := g.write(c.Assign)
+	w.Force = c.Force
+	it, err := g.store().Update(c.ID, w, nil)
+	if err != nil {
+		return err
+	}
+	return g.printItem(it, "")
+}
+
+type DoneCmd struct {
+	ID     string   `arg:"" help:"item id"`
+	Result []string `arg:"" optional:"" help:"one-line result, stored in result"`
+	Force  bool     `help:"write even if someone else holds an unexpired claim"`
+}
+
+func (c *DoneCmd) Run(g *CLI) error {
+	w := g.write(nil)
+	w.Force = c.Force
+	it, err := g.store().Done(c.ID, strings.Join(c.Result, " "), w)
+	if err != nil {
+		return err
+	}
+	return g.printItem(it, "")
+}
+
+type ClaimCmd struct {
+	ID    string `arg:"" help:"item id"`
+	For   string `help:"claim expires after this long (e.g. 4h, 2d); default never"`
+	Force bool   `help:"take the claim even if someone else holds it"`
+}
+
+func (c *ClaimCmd) Run(g *CLI) error {
+	var ttl time.Duration
+	if c.For != "" {
+		d, err := work.ParseDuration(c.For)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("--for %q: use a duration like 4h or 2d", c.For)
+		}
+		ttl = d
+	}
+	w := g.write(nil)
+	w.Force = c.Force
+	it, err := g.store().Claim(c.ID, g.Actor, ttl, w)
+	if err != nil {
+		return err
+	}
+	return g.printItem(it, "")
+}
+
+type ReleaseCmd struct {
+	ID    string `arg:"" help:"item id"`
+	Force bool   `help:"release someone else's claim"`
+}
+
+func (c *ReleaseCmd) Run(g *CLI) error {
+	w := g.write(nil)
+	w.Force = c.Force
+	it, err := g.store().Release(c.ID, w)
+	if err != nil {
+		return err
+	}
+	return g.printItem(it, "")
+}
+
+type AskCmd struct {
+	ID       string `arg:"" help:"item id"`
+	Question string `arg:"" help:"what the person should decide or do, one line"`
+	To       string `help:"who is asked; stored in blocked_on" default:"owner"`
+	Options  string `help:"answer options separated by |, e.g. \"merge|wait\""`
+}
+
+func (c *AskCmd) Run(g *CLI) error {
+	var options []string
+	for _, o := range strings.Split(c.Options, "|") {
+		if o = strings.TrimSpace(o); o != "" {
+			options = append(options, o)
+		}
+	}
+	it, err := g.store().Ask(c.ID, c.To, c.Question, options, g.write(nil))
+	if err != nil {
+		return err
+	}
+	return g.printItem(it, "")
+}
+
+type AnswerCmd struct {
+	ID     string   `arg:"" help:"item id"`
+	Answer []string `arg:"" help:"the answer in the person's words, or an option number"`
+}
+
+func (c *AnswerCmd) Run(g *CLI) error {
+	it, err := g.store().Answer(c.ID, strings.Join(c.Answer, " "), g.write(nil))
+	if err != nil {
+		return err
+	}
+	return g.printItem(it, "")
+}
+
+func (g *CLI) printItem(it *work.Item, plain string) error {
+	if g.JSON {
+		return g.emit(map[string]any{"store": g.Store, "item": it.Map()})
+	}
+	if plain != "" {
+		_, err := fmt.Fprintln(g.stdout(), plain)
+		return err
+	}
+	_, err := fmt.Fprintf(g.stdout(), "%s\t%s\t%s\n", it.ID, it.Status(), it.Get("title"))
+	return err
+}
+
+type LsCmd struct {
+	Where []string `short:"w" help:"filter, repeatable: key=a|b, key=, key!=a, key!=, key~text"`
+	All   bool     `short:"a" help:"include done and cancelled items"`
+	Cols  string   `help:"comma-separated columns (default: config columns, else id,status,claimant,title)"`
+	From  []string `help:"also read another store, read-only: path/to/.work or name=path; its ids print as name:W-NNNN"`
+}
+
+func (c *LsCmd) Run(g *CLI) error { return g.list(c.Where, c.All, c.Cols, c.From) }
+
+type ViewCmd struct {
+	Name string `arg:"" optional:"" help:"view name; omit to list views"`
+	Cols string `help:"comma-separated columns"`
+}
+
+func (c *ViewCmd) Run(g *CLI) error {
+	cfg, err := g.store().Config()
+	if err != nil {
+		return err
+	}
+	if c.Name == "" {
+		for _, name := range cfg.ViewNames() {
+			f, _ := cfg.View(name)
+			fmt.Fprintf(g.stdout(), "%s\t%s\n", name, strings.Join(f, " "))
+		}
+		return nil
+	}
+	filters, ok := cfg.View(c.Name)
+	if !ok {
+		return fmt.Errorf("view %q not found: one of %s", c.Name, strings.Join(cfg.ViewNames(), ", "))
+	}
+	// A view that names a status (or is "all") sees closed items too.
+	all := c.Name == "all"
+	for _, f := range filters {
+		if strings.HasPrefix(f, "status=") {
+			all = true
+		}
+	}
+	return g.list(filters, all, c.Cols, nil)
+}
+
+type sourced struct {
+	prefix string
+	item   *work.Item
+}
+
+func (g *CLI) list(where []string, all bool, cols string, from []string) error {
+	st := g.store()
+	cfg, err := st.Config()
+	if err != nil {
+		return err
+	}
+	filters, err := work.ParseFilters(where)
+	if err != nil {
+		return err
+	}
+	items, bad, err := st.Items()
+	if err != nil {
+		return err
+	}
+	var rows []sourced
+	for _, it := range work.Select(items, filters, !all) {
+		rows = append(rows, sourced{item: it})
+	}
+	for _, spec := range from {
+		name, path := storeName(spec)
+		other := work.New(path)
+		more, moreBad, err := other.Items()
+		if err != nil {
+			return fmt.Errorf("--from %s: %w", spec, err)
+		}
+		bad = append(bad, moreBad...)
+		for _, it := range work.Select(more, filters, !all) {
+			rows = append(rows, sourced{prefix: name + ":", item: it})
+		}
+	}
+	columns := cfg.Columns
+	if cols != "" {
+		columns = strings.Split(cols, ",")
+	}
+	if len(columns) == 0 {
+		columns = []string{"id", "status", "claimant", "title"}
+	}
+	if g.JSON {
+		out := make([]map[string]any, 0, len(rows))
+		for _, r := range rows {
+			m := r.item.Map()
+			m["id"] = r.prefix + r.item.ID
+			out = append(out, m)
+		}
+		if err := g.emit(map[string]any{"store": g.Store, "items": out}); err != nil {
+			return err
+		}
+		return g.reportBad(bad)
+	}
+	for _, r := range rows {
+		cells := make([]string, len(columns))
+		for i, col := range columns {
+			col = strings.TrimSpace(col)
+			if col == "id" {
+				cells[i] = r.prefix + r.item.ID
+				continue
+			}
+			v := strings.Join(r.item.Doc.List(col), ",")
+			if v == "" {
+				v = "-"
+			}
+			cells[i] = strings.ReplaceAll(v, "\n", " ")
+		}
+		fmt.Fprintln(g.stdout(), strings.Join(cells, "\t"))
+	}
+	return g.reportBad(bad)
+}
+
+// storeName splits name=path; without a name it is the directory that holds
+// the store (../agentsentinel-epic/.work -> agentsentinel-epic).
+func storeName(spec string) (string, string) {
+	if i := strings.Index(spec, "="); i > 0 {
+		return spec[:i], spec[i+1:]
+	}
+	abs, err := filepath.Abs(spec)
+	if err != nil {
+		abs = spec
+	}
+	base := filepath.Base(abs)
+	if base == ".work" {
+		base = filepath.Base(filepath.Dir(abs))
+	}
+	return base, spec
+}
+
+type ShowCmd struct {
+	ID string `arg:"" help:"item id"`
+}
+
+func (c *ShowCmd) Run(g *CLI) error {
+	it, err := g.store().Get(c.ID)
+	if err != nil {
+		return err
+	}
+	if g.JSON {
+		return g.emit(map[string]any{"store": g.Store, "item": it.Map()})
+	}
+	data, err := os.ReadFile(it.Path)
+	if err != nil {
+		return err
+	}
+	_, err = g.stdout().Write(data)
+	return err
+}
+
+type BriefCmd struct {
+	ID string `arg:"" help:"item id"`
+}
+
+func (c *BriefCmd) Run(g *CLI) error {
+	text, err := work.Brief(g.store(), c.ID)
+	if err != nil {
+		return err
+	}
+	if g.JSON {
+		return g.emit(map[string]any{"store": g.Store, "id": c.ID, "brief": text})
+	}
+	_, err = fmt.Fprint(g.stdout(), text)
+	return err
+}
+
+type CheckCmd struct{}
+
+func (c *CheckCmd) Run(g *CLI) error {
+	problems, err := g.store().Check()
+	if err != nil {
+		return err
+	}
+	errors := 0
+	for _, p := range problems {
+		if !p.Warning {
+			errors++
+		}
+	}
+	if g.JSON {
+		if err := g.emit(map[string]any{"store": g.Store, "problems": problems, "ok": errors == 0}); err != nil {
+			return err
+		}
+	} else {
+		for _, p := range problems {
+			level := "error"
+			if p.Warning {
+				level = "warning"
+			}
+			fmt.Fprintf(g.stdout(), "%s: %s\n", level, p.Message)
+		}
+		if errors == 0 {
+			fmt.Fprintf(g.stdout(), "work check: ok (%d warnings)\n", len(problems))
+		}
+	}
+	if errors > 0 {
+		return appctx.NewExitError(appctx.ExitError, fmt.Sprintf("work check: %d errors", errors))
+	}
+	return nil
+}
+
+type MigrateCmd struct {
+	DryRun bool `help:"report what would change without writing"`
+}
+
+func (c *MigrateCmd) Run(g *CLI) error {
+	res, err := g.store().Migrate(c.DryRun)
+	if err != nil {
+		return err
+	}
+	if g.JSON {
+		return g.emit(map[string]any{"store": g.Store, "migration": res})
+	}
+	for _, ch := range res.Changes {
+		fmt.Fprintln(g.stdout(), ch)
+	}
+	verb := "changed"
+	if c.DryRun {
+		verb = "would change"
+	}
+	_, err = fmt.Fprintf(g.stdout(), "migrate: %s %d\n", verb, len(res.Changes))
+	return err
+}

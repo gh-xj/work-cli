@@ -1,0 +1,107 @@
+package work
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+// Brief renders an item as a self-contained Markdown hand-off for an agent
+// or a person: the item file verbatim, its parent chain (title, status,
+// next, description) and its open children. Nothing is summarised, so the
+// reader gets the same facts the store holds.
+func Brief(s *Store, id string) (string, error) {
+	it, err := s.Get(id)
+	if err != nil {
+		return "", err
+	}
+	cfg, err := s.Config()
+	if err != nil {
+		return "", err
+	}
+	raw, err := os.ReadFile(it.Path)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s %s\n\n", it.ID, it.Get("title"))
+	fmt.Fprintf(&b, "Status: %s", cfg.StatusLabel(it.Status()))
+	if c := it.Get("claimant"); c != "" {
+		fmt.Fprintf(&b, " · claimant: %s", c)
+	}
+	if w := it.Get("blocked_on"); w != "" {
+		fmt.Fprintf(&b, " · waiting on: %s", w)
+	}
+	b.WriteString("\n\n")
+	if next := it.Get("next"); next != "" {
+		fmt.Fprintf(&b, "Next: %s\n\n", next)
+	}
+	if ask := it.Get("ask"); ask != "" {
+		fmt.Fprintf(&b, "Open question: %s\n", ask)
+		for i, o := range it.Doc.List("ask_options") {
+			fmt.Fprintf(&b, "  %d. %s\n", i+1, o)
+		}
+		b.WriteString("\n")
+	}
+
+	seen := map[string]bool{it.ID: true}
+	parent := it.Get("parent")
+	var chain []*Item
+	for parent != "" && !seen[parent] {
+		seen[parent] = true
+		p, err := s.Get(parent)
+		if err != nil {
+			fmt.Fprintf(&b, "Parent %s: not found\n\n", parent)
+			break
+		}
+		chain = append(chain, p)
+		parent = p.Get("parent")
+	}
+	if len(chain) > 0 {
+		b.WriteString("## Context\n\n")
+		for _, p := range chain {
+			fmt.Fprintf(&b, "### %s %s (%s)\n\n", p.ID, p.Get("title"), cfg.StatusLabel(p.Status()))
+			if n := p.Get("next"); n != "" {
+				fmt.Fprintf(&b, "Next: %s\n\n", n)
+			}
+			if d := strings.TrimSpace(p.Get("description")); d != "" {
+				b.WriteString(d + "\n\n")
+			}
+		}
+	}
+
+	items, _, err := s.Items()
+	if err == nil {
+		var kids []*Item
+		for _, x := range items {
+			if x.Get("parent") == it.ID && x.Open() {
+				kids = append(kids, x)
+			}
+		}
+		if len(kids) > 0 {
+			b.WriteString("## Open children\n\n")
+			for _, k := range kids {
+				fmt.Fprintf(&b, "- %s %s (%s)", k.ID, k.Get("title"), cfg.StatusLabel(k.Status()))
+				if c := k.Get("claimant"); c != "" {
+					fmt.Fprintf(&b, " · %s", c)
+				}
+				b.WriteString("\n")
+			}
+			b.WriteString("\n")
+		}
+	}
+
+	if links := it.Doc.List("links"); len(links) > 0 {
+		b.WriteString("## Links\n\n")
+		for _, l := range links {
+			fmt.Fprintf(&b, "- %s\n", l)
+		}
+		b.WriteString("\n")
+	}
+	fmt.Fprintf(&b, "## Item file (%s)\n\n```yaml\n%s", it.Path, raw)
+	if !strings.HasSuffix(string(raw), "\n") {
+		b.WriteString("\n")
+	}
+	b.WriteString("```\n")
+	return b.String(), nil
+}

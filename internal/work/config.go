@@ -1,0 +1,258 @@
+package work
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Field types a store can declare in config.yaml.
+const (
+	TypeLine = "line" // one line of text
+	TypeText = "text" // free text, newlines allowed
+	TypeEnum = "enum" // one of Values
+	TypeList = "list" // list of one-line strings
+	TypeRef  = "ref"  // id of another item in this store
+	TypeTime = "time" // RFC 3339 timestamp
+)
+
+// Field declares one key of a work item.
+type Field struct {
+	Type     string            `yaml:"type"`
+	Values   []string          `yaml:"values,omitempty"`
+	Labels   map[string]string `yaml:"labels,omitempty"` // display names of enum values
+	Label    string            `yaml:"label,omitempty"`  // display name of the field
+	Required bool              `yaml:"required,omitempty"`
+}
+
+// Rule says: an item matching When must also match Require.
+type Rule struct {
+	When    []string `yaml:"when"`
+	Require []string `yaml:"require"`
+	Message string   `yaml:"message,omitempty"`
+}
+
+// Board configures `work board`.
+type Board struct {
+	Title     string   `yaml:"title,omitempty"`
+	Note      string   `yaml:"note,omitempty"`
+	Waiting   []string `yaml:"waiting,omitempty"`       // filter for the top section
+	WaitLabel string   `yaml:"waiting_label,omitempty"` // its heading
+	GroupBy   string   `yaml:"group_by,omitempty"`
+	Card      []string `yaml:"card,omitempty"`  // filter: an open item shown as its group's header
+	First     []string `yaml:"first,omitempty"` // filter: open items sorted before the rest
+	Columns   []string `yaml:"columns,omitempty"`
+	StaleDays int      `yaml:"stale_days,omitempty"`
+	DoneDays  int      `yaml:"done_days,omitempty"`
+	Out       string   `yaml:"out,omitempty"`
+}
+
+// Config is .work/config.yaml. Keys it does not know (such as the counters
+// older versions kept) are ignored.
+type Config struct {
+	Version  int                 `yaml:"version"`
+	Fields   map[string]Field    `yaml:"fields,omitempty"`
+	Statuses map[string]string   `yaml:"statuses,omitempty"` // display names
+	Rules    []Rule              `yaml:"rules,omitempty"`
+	Views    map[string][]string `yaml:"views,omitempty"`
+	Columns  []string            `yaml:"columns,omitempty"` // default `work ls` columns
+	Board    Board               `yaml:"board,omitempty"`
+}
+
+// Statuses are the five fixed work states.
+var Statuses = []string{"ready", "active", "blocked", "done", "cancelled"}
+
+// IsOpen reports whether status is neither done nor cancelled.
+func IsOpen(status string) bool {
+	return status != "done" && status != "cancelled"
+}
+
+// coreFields are the keys every store understands.
+var coreFields = map[string]Field{
+	"title":       {Type: TypeLine, Required: true},
+	"description": {Type: TypeText},
+	"status":      {Type: TypeEnum, Values: Statuses, Required: true},
+	"priority":    {Type: TypeLine},
+	"area":        {Type: TypeLine},
+	"type":        {Type: TypeLine},
+	"labels":      {Type: TypeList},
+	"parent":      {Type: TypeRef},
+	"claimant":    {Type: TypeLine},
+	"claim_until": {Type: TypeTime},
+	"next":        {Type: TypeLine},
+	"blocked_on":  {Type: TypeLine},
+	"ask":         {Type: TypeLine},
+	"ask_options": {Type: TypeList},
+	"result":      {Type: TypeLine},
+	"links":       {Type: TypeList},
+}
+
+// managedFields are written by the CLI only; `set` refuses them.
+var managedFields = map[string]bool{
+	"schema_version": true, "id": true, "created_at": true, "updated_at": true, "updated_by": true,
+	"completed_at": true, "blocked_since": true, "answers": true,
+}
+
+// listAliases lets `link+=x` and `label+=x` stand for links and labels.
+var listAliases = map[string]string{"link": "links", "label": "labels"}
+
+// BuiltinViews are the views every store has; config.yaml may add more.
+var BuiltinViews = map[string][]string{
+	"ready":   {"status=ready"},
+	"active":  {"status=active"},
+	"blocked": {"status=blocked"},
+	"done":    {"status=done"},
+	"all":     {},
+}
+
+// LoadConfig reads config.yaml. A missing file is ErrNotInitialized.
+func LoadConfig(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return Config{}, fmt.Errorf("%w: %s", ErrNotInitialized, path)
+		}
+		return Config{}, err
+	}
+	var cfg Config
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return Config{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return cfg, cfg.validate()
+}
+
+func (c Config) validate() error {
+	for name, f := range c.Fields {
+		if managedFields[name] {
+			return fmt.Errorf("config.yaml: field %s is managed by work and cannot be declared", name)
+		}
+		if core, ok := coreFields[name]; ok && f.Type != "" && f.Type != core.Type && !(name == "status" && f.Type == TypeEnum) {
+			return fmt.Errorf("config.yaml: field %s is a core %s field", name, core.Type)
+		}
+		switch f.Type {
+		case TypeLine, TypeText, TypeList, TypeRef, TypeTime:
+		case TypeEnum:
+			if len(f.Values) == 0 && name != "status" {
+				return fmt.Errorf("config.yaml: enum field %s needs values", name)
+			}
+		case "":
+			if _, ok := coreFields[name]; !ok {
+				return fmt.Errorf("config.yaml: field %s needs a type (line, text, enum, list, ref, time)", name)
+			}
+		default:
+			return fmt.Errorf("config.yaml: field %s has unknown type %q", name, f.Type)
+		}
+	}
+	if f, ok := c.Fields["status"]; ok && len(f.Values) > 0 {
+		return errors.New("config.yaml: the five statuses are fixed; use statuses: for display names")
+	}
+	for i, r := range c.Rules {
+		if _, err := ParseFilters(append(append([]string{}, r.When...), r.Require...)); err != nil {
+			return fmt.Errorf("config.yaml: rules[%d]: %w", i, err)
+		}
+	}
+	for name, v := range c.Views {
+		if _, err := ParseFilters(v); err != nil {
+			return fmt.Errorf("config.yaml: views.%s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// Field returns the declaration of key: core fields merged with config.
+func (c Config) Field(key string) (Field, bool) {
+	core, isCore := coreFields[key]
+	decl, isDecl := c.Fields[key]
+	switch {
+	case isCore && isDecl:
+		if decl.Type == "" {
+			decl.Type = core.Type
+		}
+		if key == "status" {
+			decl.Values = Statuses
+		}
+		decl.Required = decl.Required || core.Required
+		return decl, true
+	case isCore:
+		return core, true
+	case isDecl:
+		return decl, true
+	}
+	return Field{}, false
+}
+
+// FieldNames lists every key `set` accepts, sorted.
+func (c Config) FieldNames() []string {
+	seen := map[string]bool{}
+	for k := range coreFields {
+		seen[k] = true
+	}
+	for k := range c.Fields {
+		seen[k] = true
+	}
+	out := make([]string, 0, len(seen))
+	for k := range seen {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// View returns the filter of a named view.
+func (c Config) View(name string) ([]string, bool) {
+	if v, ok := c.Views[name]; ok {
+		return v, true
+	}
+	v, ok := BuiltinViews[name]
+	return v, ok
+}
+
+// ViewNames lists built-in and configured views.
+func (c Config) ViewNames() []string {
+	seen := map[string]bool{}
+	for k := range BuiltinViews {
+		seen[k] = true
+	}
+	for k := range c.Views {
+		seen[k] = true
+	}
+	out := make([]string, 0, len(seen))
+	for k := range seen {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// StatusLabel returns the display name of a status.
+func (c Config) StatusLabel(s string) string {
+	if l := c.Statuses[s]; l != "" {
+		return l
+	}
+	return s
+}
+
+// ValueLabel returns the display name of value in an enum field.
+func (c Config) ValueLabel(field, value string) string {
+	if field == "status" {
+		return c.StatusLabel(value)
+	}
+	if f, ok := c.Field(field); ok {
+		if l := f.Labels[value]; l != "" {
+			return l
+		}
+	}
+	return value
+}
+
+// FieldLabel returns the display name of a field.
+func (c Config) FieldLabel(field string) string {
+	if f, ok := c.Fields[field]; ok && f.Label != "" {
+		return f.Label
+	}
+	return strings.ReplaceAll(field, "_", " ")
+}
