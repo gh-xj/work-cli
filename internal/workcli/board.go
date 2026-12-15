@@ -9,7 +9,35 @@ import (
 )
 
 type BoardCmd struct {
-	Out string `short:"o" help:"write the HTML here (default: board.out in config.yaml, else <store>/board.html); - for stdout"`
+	Out string `short:"o" help:"write the HTML here (default: board.out in config.yaml, relative to the store, else board.html); - for stdout"`
+}
+
+func boardPath(st *work.Store, cfg work.Config) string {
+	out := cfg.Board.Out
+	if out == "" {
+		out = "board.html"
+	}
+	if filepath.IsAbs(out) {
+		return out
+	}
+	return filepath.Join(st.Root(), out)
+}
+
+// refreshBoard re-renders the board after a write when board.auto is set.
+// A failure is reported but does not fail the write that already happened.
+func (g *CLI) refreshBoard() {
+	st := g.store()
+	cfg, err := st.Config()
+	if err != nil || !cfg.Board.Auto {
+		return
+	}
+	items, _, err := st.Items()
+	if err == nil {
+		err = os.WriteFile(boardPath(st, cfg), work.RenderBoard(cfg, items, st.Now()), 0o644)
+	}
+	if err != nil {
+		fmt.Fprintf(g.stderr(), "work: board not refreshed: %v\n", err)
+	}
 }
 
 func (c *BoardCmd) Run(g *CLI) error {
@@ -25,10 +53,7 @@ func (c *BoardCmd) Run(g *CLI) error {
 	html := work.RenderBoard(cfg, items, st.Now())
 	out := c.Out
 	if out == "" {
-		out = cfg.Board.Out
-	}
-	if out == "" {
-		out = filepath.Join(st.Root(), "board.html")
+		out = boardPath(st, cfg)
 	}
 	if out == "-" {
 		_, err = g.stdout().Write(html)

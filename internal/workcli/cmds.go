@@ -143,6 +143,7 @@ func (c *AnswerCmd) Run(g *CLI) error {
 }
 
 func (g *CLI) printItem(it *work.Item, plain string) error {
+	g.refreshBoard()
 	if g.JSON {
 		return g.emit(map[string]any{"store": g.Store, "item": it.Map()})
 	}
@@ -363,6 +364,9 @@ func (c *MigrateCmd) Run(g *CLI) error {
 	res, err := g.store().Migrate(c.DryRun)
 	if err != nil {
 		return err
+	}
+	if !c.DryRun {
+		g.refreshBoard()
 	}
 	if g.JSON {
 		return g.emit(map[string]any{"store": g.Store, "migration": res})

@@ -48,7 +48,8 @@ type Board struct {
 	Columns   []string `yaml:"columns,omitempty"`
 	StaleDays int      `yaml:"stale_days,omitempty"`
 	DoneDays  int      `yaml:"done_days,omitempty"`
-	Out       string   `yaml:"out,omitempty"`
+	Out       string   `yaml:"out,omitempty"`  // relative to the store; default board.html
+	Auto      bool     `yaml:"auto,omitempty"` // re-render after every write command
 }
 
 // Config is .work/config.yaml. Keys it does not know (such as the counters
