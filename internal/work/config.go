@@ -44,7 +44,7 @@ type Board struct {
 	WaitLabel string   `yaml:"waiting_label,omitempty"` // its heading
 	GroupBy   string   `yaml:"group_by,omitempty"`
 	Card      []string `yaml:"card,omitempty"`  // filter: an open item shown as its group's header
-	First     []string `yaml:"first,omitempty"` // filter: open items sorted before the rest
+	First     []string `yaml:"first,omitempty"` // group keys shown before the rest
 	Columns   []string `yaml:"columns,omitempty"`
 	StaleDays int      `yaml:"stale_days,omitempty"`
 	DoneDays  int      `yaml:"done_days,omitempty"`
