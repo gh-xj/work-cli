@@ -213,10 +213,9 @@ type MigrationResult struct {
 //   - items without schema_version get one;
 //   - config.yaml loses the counters and timestamps older versions kept;
 //   - open inbox entries become items (source_inbox_id records where from);
-//   - unexpired leases become claimant + claim_until on their item.
-//
-// The inbox/, leases/ and types/ directories are left in place; work no
-// longer reads them.
+//   - unexpired leases become claimant + claim_until on their item;
+//   - the inbox/, leases/ and types/ directories are then removed, unless one
+//     of their entries could not be read.
 func (s *Store) Migrate(dryRun bool) (MigrationResult, error) {
 	res := MigrationResult{DryRun: dryRun, Changes: []string{}}
 	if _, err := s.Config(); err != nil {
@@ -257,6 +256,7 @@ func (s *Store) Migrate(dryRun bool) (MigrationResult, error) {
 		for _, b := range bad {
 			res.Changes = append(res.Changes, "skipped unreadable "+b.Error())
 		}
+		unreadable := 0
 		fromInbox := map[string]bool{}
 		for _, it := range items {
 			if src := it.Get("source_inbox_id"); src != "" {
@@ -280,6 +280,7 @@ func (s *Store) Migrate(dryRun bool) (MigrationResult, error) {
 			in, err := readItem(p)
 			if err != nil {
 				res.Changes = append(res.Changes, "skipped unreadable "+p)
+				unreadable++
 				continue
 			}
 			if in.Get("status") != "open" || fromInbox[in.ID] {
@@ -320,6 +321,8 @@ func (s *Store) Migrate(dryRun bool) (MigrationResult, error) {
 		for _, p := range leases {
 			l, err := readItem(p)
 			if err != nil {
+				res.Changes = append(res.Changes, "skipped unreadable "+p)
+				unreadable++
 				continue
 			}
 			until, err := time.Parse(time.RFC3339, l.Get("expires_at"))
@@ -347,9 +350,43 @@ func (s *Store) Migrate(dryRun bool) (MigrationResult, error) {
 				}
 			}
 		}
+		// legacy directories: everything they held that still matters has
+		// been carried over above, so they go, unless an entry could not be
+		// read (then it stays for a person to look at).
+		if unreadable == 0 {
+			for _, dir := range []string{"inbox", "leases", "types"} {
+				p := filepath.Join(s.root, dir)
+				n := countFiles(p)
+				if n < 0 {
+					continue
+				}
+				res.Changes = append(res.Changes, fmt.Sprintf("removed %s/ (%d files)", dir, n))
+				if !dryRun {
+					if err := os.RemoveAll(p); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		return nil
 	})
 	return res, err
+}
+
+// countFiles counts the regular files under dir, or returns -1 when dir does
+// not exist.
+func countFiles(dir string) int {
+	if _, err := os.Stat(dir); err != nil {
+		return -1
+	}
+	n := 0
+	_ = filepath.WalkDir(dir, func(_ string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			n++
+		}
+		return nil
+	})
+	return n
 }
 
 func mustBytes(d *Doc) []byte {

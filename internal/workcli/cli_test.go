@@ -605,14 +605,21 @@ func TestMigrateOldStore(t *testing.T) {
 	writeFile(t, filepath.Join(store, "inbox", "IN-0002.yaml"), "id: IN-0002\ntitle: Gone\nstatus: accepted\n")
 
 	dry := mustRun(t, store, "migrate", "--dry-run").stdout
-	if !strings.Contains(dry, "would change 4") {
+	if !strings.Contains(dry, "removed inbox/ (2 files)") || !strings.Contains(dry, "would change 5") {
 		t.Fatalf("dry run = %q", dry)
 	}
 	if _, err := os.Stat(filepath.Join(store, "items", "W-0002.yaml")); err == nil {
 		t.Fatal("dry run wrote an item")
 	}
 
+	if _, err := os.Stat(filepath.Join(store, "inbox")); err != nil {
+		t.Fatal("dry run removed inbox/")
+	}
+
 	mustRun(t, store, "migrate")
+	if _, err := os.Stat(filepath.Join(store, "inbox")); !os.IsNotExist(err) {
+		t.Fatalf("inbox/ left after migrate: %v", err)
+	}
 	it := showItem(t, store, "W-0002")
 	if it["title"] != "Captured" || it["source_inbox_id"] != "IN-0001" || it["description"] != "raw note" {
 		t.Fatalf("migrated inbox item = %v", it)

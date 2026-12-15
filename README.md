@@ -202,8 +202,9 @@ Stores from earlier versions had `inbox/`, `leases/` and `types/`.
 `work migrate --dry-run` lists the changes; `work migrate` adds
 `schema_version` to items, drops counters from `config.yaml`, turns open
 inbox entries into `ready` items (`source_inbox_id` records the origin) and
-unexpired leases into `claimant` + `claim_until`. It is idempotent; the old
-directories are left in place and no longer read.
+unexpired leases into `claimant` + `claim_until`, then removes the old
+directories (kept if any entry in them cannot be read). It is idempotent;
+commit the store before running it so the removal can be undone.
 
 ## Philosophy
 

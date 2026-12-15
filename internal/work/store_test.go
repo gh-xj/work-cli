@@ -221,12 +221,18 @@ func TestMigrateOldStore(t *testing.T) {
 	write("inbox/IN-0001.yaml", "id: IN-0001\ntitle: idea\nstatus: open\nbody: raw\n")
 	write("inbox/IN-0002.yaml", "id: IN-0002\ntitle: done idea\nstatus: accepted\n")
 	write("leases/W-0001.yaml", "id: W-0001\nactor:\n  id: alice\nexpires_at: 2026-12-14T13:00:00Z\n")
+	write("types/research/type.yaml", "name: research\n")
 	res, err := s.Migrate(false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Changes) != 5 {
+	if len(res.Changes) != 8 {
 		t.Fatalf("changes = %v", res.Changes)
+	}
+	for _, dir := range []string{"inbox", "leases", "types"} {
+		if _, err := os.Stat(filepath.Join(s.root, dir)); !os.IsNotExist(err) {
+			t.Fatalf("%s/ still there after migrate: %v", dir, err)
+		}
 	}
 	w1, _ := s.Get("W-0001")
 	if w1.Get("claimant") != "alice" || w1.Get("schema_version") == "" || !strings.Contains(string(mustBytes(w1.Doc)), "old # note") {
@@ -243,6 +249,32 @@ func TestMigrateOldStore(t *testing.T) {
 	cfg, _ := os.ReadFile(s.configPath())
 	if strings.Contains(string(cfg), "counters") {
 		t.Fatalf("config still has counters:\n%s", cfg)
+	}
+}
+
+func TestMigrateKeepsLegacyDirsWithUnreadableEntry(t *testing.T) {
+	s := newStore(t, "version: 1\n")
+	p := filepath.Join(s.root, "inbox", "IN-0001.yaml")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("id: [unclosed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dry, err := s.Migrate(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Migrate(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Fatalf("unreadable inbox entry removed: %v (dry run said %v)", err, dry.Changes)
+	}
+	for _, ch := range dry.Changes {
+		if strings.HasPrefix(ch, "removed ") {
+			t.Fatalf("dry run plans a removal despite an unreadable entry: %v", dry.Changes)
+		}
 	}
 }
 
