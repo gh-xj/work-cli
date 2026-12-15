@@ -206,6 +206,10 @@ unexpired leases into `claimant` + `claim_until`, then removes the old
 directories (kept if any entry in them cannot be read). It is idempotent;
 commit the store before running it so the removal can be undone.
 
+**Do not run v0.3.x against a migrated (or any v0.4-written) store.** It drops
+keys it does not know and ignores claims, and nothing in v0.3.x can refuse.
+Keep one `work` binary on PATH per machine.
+
 ## Philosophy
 
 - [`docs/core-belief.md`](docs/core-belief.md): what `work` is and isn't.

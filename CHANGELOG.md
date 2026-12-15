@@ -1,0 +1,51 @@
+# Changelog
+
+## v0.4.0 — 2026-12-15 (breaking)
+
+Store rewrite: lossless writes, declared fields, claims on the item.
+
+### Breaking
+
+- Removed: `inbox add`, `triage accept`, leases (`leases/`), types, scaffold,
+  `show --policy`, `version --check`.
+- Claims are `claimant` + `claim_until` on the item.
+- Statuses are exactly `ready`, `active`, `blocked`, `done`, `cancelled`.
+- `set` refuses undeclared keys; declare them under `fields:` in `config.yaml`.
+- Ids come from the highest `W-NNNN` file; `config.yaml` no longer has counters.
+- A store written or migrated by v0.4 must never be written by v0.3.x: v0.3.x
+  drops unknown keys and has no claim handling. Nothing in v0.3.x can refuse
+  this, so pin one binary per machine.
+
+### Upgrading a v0.3 store
+
+Commit the store, copy aside `leases/` (often git-ignored), run
+`work migrate --dry-run`, then `work migrate`, then `work check`. `migrate`
+turns open inbox entries and unexpired leases into items/claims, drops
+counters from `config.yaml`, and removes `inbox/`, `leases/` and `types/`
+(kept if any entry in them cannot be read). It is idempotent.
+
+### Added
+
+- Lossless YAML writes (comments, quoting, unknown keys survive); atomic
+  writes with fsync and file mode kept; `flock` on `.work/.lock`.
+- `fields:`, `statuses:`, `rules:`, `views:`, `columns:`, `board:` in
+  `config.yaml`; `width`, `pattern`, `fixed` checks; `short` field.
+- `set` (`k=v`, `k+=v`, `k-=v`), `release`, `ask`, `answer`, `ls`, `brief`,
+  `check`, `board` (static HTML), `show` printing the file as is.
+- `ls --from` to read other stores read-only.
+
+### Fixed
+
+- A bad item no longer breaks `view`/`ls` for the whole store.
+- A stale lock file no longer blocks writes.
+- `done` no longer turns a cancelled item into done, or finishes another
+  actor's claimed item.
+- Folds main's 04f26d3 (completion-note failure handling): completion notes
+  no longer exist, so the failure mode is gone.
+
+### Not carried
+
+- `feat/action-trace-log` (append-only attempt records) is dropped: every
+  command it hooks is removed, and an attempts tree beside items would be a
+  second record of what `updated_at/updated_by/answers/result` and git
+  history already carry (ANTI-3).
