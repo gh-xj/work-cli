@@ -94,3 +94,44 @@ func TestDocNewRecordCompact(t *testing.T) {
 		t.Fatalf("got:\n%q\nwant:\n%q", out, want)
 	}
 }
+
+func TestDeleteThenSetIsOneEdit(t *testing.T) {
+	d, err := ParseDoc([]byte("id: W-1\nblocked_since: 2026-01-01T00:00:00Z\nnote: keep # c\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Delete("blocked_since")
+	d.Set("blocked_since", "2026-02-02T00:00:00Z")
+	out, err := d.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "id: W-1\nblocked_since: \"2026-02-02T00:00:00Z\"\nnote: keep # c\n"
+	if got := string(out); strings.Count(got, "blocked_since") != 1 || !strings.Contains(got, "note: keep # c") {
+		t.Fatalf("got %q, want one blocked_since like %q", got, want)
+	}
+}
+
+func TestBlockScalarTextIsNotCompacted(t *testing.T) {
+	d, err := ParseDoc([]byte("id: W-1\nlabels:\n- a\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	desc := "Steps:\n  - a\n    - b\nend"
+	d.Set("description", desc)
+	d.SetList("labels", []string{"a", "b"})
+	out, err := d.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := ParseDoc(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := back.Get("description"); got != desc {
+		t.Fatalf("description changed: %q\nfile:\n%s", got, out)
+	}
+	if !strings.Contains(string(out), "labels:\n- a\n- b\n") {
+		t.Fatalf("labels not compact:\n%s", out)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -220,7 +221,12 @@ func (d *Doc) SetNode(key string, value *yaml.Node) {
 	content = append(content, k, value)
 	content = append(content, d.root.Content[pos*2:]...)
 	d.root.Content = content
-	delete(d.deleted, key)
+	if d.deleted[key] {
+		// Deleted then set again: an edit of the original line, not a new key.
+		delete(d.deleted, key)
+		d.edits[key] = value
+		return
+	}
 	d.added = append(d.added, key)
 }
 
@@ -456,6 +462,8 @@ func encode(m *yaml.Node, compact bool) (string, error) {
 	return compactSequences(text), nil
 }
 
+var blockScalarHeader = regexp.MustCompile(`(^|: |^- )[|>][0-9+-]*$`)
+
 // compactSequences moves each block sequence under a mapping key two columns
 // left: "key:\n  - a" becomes "key:\n- a". Everything below a moved dash
 // moves with it, so the document means the same.
@@ -463,11 +471,22 @@ func compactSequences(text string) string {
 	lines := strings.Split(text, "\n")
 	type shift struct{ indent, by int }
 	var stack []shift
+	block, blockShift := -1, 0 // indent of an open block scalar's header line, and its shift
 	for i, line := range lines {
 		trimmed := strings.TrimLeft(line, " ")
 		indent := len(line) - len(trimmed)
 		if trimmed == "" {
 			continue
+		}
+		if block >= 0 {
+			if indent > block {
+				// Text of a | or > scalar: move it with its key, never read it as YAML.
+				if blockShift > 0 && blockShift <= indent {
+					lines[i] = line[blockShift:]
+				}
+				continue
+			}
+			block = -1
 		}
 		for len(stack) > 0 && indent < stack[len(stack)-1].indent {
 			stack = stack[:len(stack)-1]
@@ -475,6 +494,9 @@ func compactSequences(text string) string {
 		total := 0
 		for _, s := range stack {
 			total += s.by
+		}
+		if blockScalarHeader.MatchString(trimmed) {
+			block, blockShift = indent, total
 		}
 		if strings.HasPrefix(trimmed, "- ") || trimmed == "-" {
 			if i > 0 {
