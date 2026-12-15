@@ -1,7 +1,7 @@
 # work
 
-Local-first work tracker. Plain YAML files in `.work/`. Single Go binary.
-No service, no database, no account.
+Local-first work tracker. One YAML file per item under `.work/items/`.
+Single Go binary; no service, no database, no account.
 
 ## Install
 
@@ -9,79 +9,213 @@ No service, no database, no account.
 go install github.com/gh-xj/work-cli/cmd/work@latest
 ```
 
-Check whether an installed binary is stale:
-
-```sh
-work version --check
-```
-
-To refresh a Go-installed binary, rerun `go install`. The CLI does not
-self-update; future package-manager installs should be updated through that
-package manager.
-
 Pre-built tarballs (`darwin`/`linux`, `amd64`/`arm64`) are attached to each
-GitHub release.
+GitHub release. The CLI does not update itself.
 
 ## Quick start
 
 ```sh
-work init                              # create .work/ in $PWD
-work inbox add "Idea I want to capture"
-work inbox                              # list captured items
-work triage accept IN-0001 --priority P1 --area infra
-work claim W-0001 --actor xj@laptop       # time-bound coordination lease
-work done W-0001 --summary "Shipped" --evidence "task ci passed"
-work migrate --dry-run                 # inspect safe store migrations
-work migrate                           # backfill older record schema fields
-work new "Research question" --type research
-work show W-0002 --policy              # print the type policy for typed work
-work view ready                         # show ready work items
-work show W-0001
+work init                                   # create .work/ in $PWD
+work new "Ship the parser" priority=P1 label=api next="write tests"
+work set W-0001 link+=https://example.com/pr/1 next=   # empty value deletes
+export WORK_ACTOR=alice
+work claim W-0001 --for 2d                  # alice holds it for two days
+work ask W-0001 "Merge now?" --to owner --options "merge|wait"
+work answer W-0001 1                        # picks "merge", item unblocks
+work done W-0001 shipped in v0.4
+work ls                                     # open items
+work ls -a -w status=done --cols id,result
+work view blocked                           # a named view
+work brief W-0001                           # item + parents + children, for a hand-off
+work check                                  # validate every file; exit 1 on errors
+work board                                  # static HTML page, .work/board.html
 ```
 
-All commands accept `--json` for machine-readable output.
+Global flags: `--store PATH` (default `.work`, env `WORK_STORE`),
+`--actor NAME` (env `WORK_ACTOR`; recorded as `updated_by`, used by
+claims), `--json` (machine-readable output, every payload carries
+`schema_version: "v2"`).
 
-## File layout
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `init` | create `.work/` with `config.yaml`, `.gitignore`, `items/`; existing files are left alone |
+| `new "<title>" [k=v ...]` | create the next `W-NNNN` with status `ready` |
+| `set <id> k=v ...` | change fields (see assignments below) |
+| `done <id> [result...]` | status `done`, clears any open ask, stores the one-line `result`; refuses a cancelled item |
+| `claim <id> [--for 4h]` | make `--actor` the `claimant`; a `ready` item becomes `active` |
+| `release <id>` | drop the claim (claimant only, or `--force`) |
+| `ask <id> "<question>" [--to who] [--options "A\|B"]` | status `blocked`, `blocked_on`, `ask`, `ask_options` |
+| `answer <id> <text or option number>` | append to `answers`, clear the ask, `blocked` becomes `active` |
+| `ls [-w filter]... [-a] [--cols a,b] [--from store]...` | list open items (`-a` includes done and cancelled) |
+| `view [name]` | run a named view; without a name, list views |
+| `show <id>` | print the file as it is (`--json`: every key) |
+| `brief <id>` | Markdown hand-off: the item, its parent chain, open children, links, the raw file |
+| `check` | validate every file against `config.yaml`; expired claims are warnings |
+| `board [-o path\|-]` | render a static HTML board |
+| `migrate [--dry-run]` | bring a store written by an older version up to date |
+| `version` | build metadata |
+
+`set`, `done`, `claim` and `release` accept `--force` to write over someone
+else's unexpired claim.
+
+### Assignments
+
+```
+key=value     set a field; key= deletes it
+list=a,b      replace a list
+list+=v       add one entry if missing
+list-=v       remove one entry
+```
+
+`link` and `label` stand for `links` and `labels`. Only declared fields are
+accepted, so a typo fails instead of adding a key. Time fields take an
+RFC 3339 time or a duration from now (`4h`, `2d`).
+
+### Filters
+
+Used by `ls -w`, views, rules and the board. Every filter must hold.
+
+```
+key=a|b    value is a or b (a list: holds a or b)
+key=       absent or empty
+key!=a|b   neither a nor b
+key!=      present and not empty
+key~text   contains text, case ignored
+```
+
+### Other stores
+
+`ls --from ../other-repo/.work` (or `--from name=path`) adds another
+store's items read-only, ids printed as `name:W-NNNN`. Without a name, the
+directory holding `.work` names it.
+
+## Items
+
+```yaml
+schema_version: 1
+id: W-0007
+title: Ship the parser
+status: active            # ready | active | blocked | done | cancelled
+priority: P1
+claimant: alice
+claim_until: 2026-12-16T18:00:00Z
+next: wait for review
+links:
+- https://example.com/pr/1
+created_at: 2026-12-14T18:00:00Z
+updated_at: 2026-12-14T19:20:00Z
+updated_by: alice
+```
+
+Core fields: `title` (required), `short`, `description`, `status`, `priority`,
+`area`, `type`, `labels`, `parent` (id of an existing item), `claimant`,
+`claim_until`, `next`, `blocked_on`, `ask`, `ask_options`, `result`,
+`links`.
+
+`short` is a name of a few words. When an item has one, `ls`, `new`/`set`
+output, `brief` and the board lead with it and show the id in small type;
+on the board every row is an anchor, so `board.html#W-0007` jumps to it. A
+store makes it mandatory and stable with a field declaration (below).
+
+Written by `work` only, refused by `set`: `schema_version`, `id`,
+`created_at`, `updated_at`, `updated_by`, `completed_at`, `blocked_since`,
+`answers`. `completed_at` follows `status=done`; `blocked_since` follows
+`blocked_on`.
+
+Writes are lossless: only the keys a command touches are rewritten. Other
+keys, their order, comments and formatting stay byte for byte, so hand
+edits and keys from other tools survive.
+
+A claim is `claimant` plus optional `claim_until`. While it is unexpired,
+writes by another actor fail unless `--force`; `answer` always goes
+through. A claim without `claim_until` never expires.
+
+## config.yaml
+
+```yaml
+version: 1
+fields:                     # extra keys `set` accepts
+  epic:
+    type: enum              # line | text | enum | list | ref | time
+    values: [api, web]
+    labels: {api: API, web: Web}
+    required: true
+  eta:
+    type: time
+  gate:
+    type: line
+    label: Gate
+  short:                    # a core field; the declaration adds checks
+    required: true
+    width: 17               # display columns: CJK counts 2, so 8 CJK characters plus the dot
+    pattern: '^[^·]+·[^·]+$' # "object·action"
+    fixed: true             # changing it later needs --force
+statuses:                   # display names only; the five statuses are fixed
+  blocked: Waiting
+rules:                      # an item matching when must match require
+  - when: [blocked_on=owner]
+    require: [ask!=]
+    message: waiting on the owner needs an ask
+views:                      # saved filters; ready/active/blocked/done/all are built in
+  mine: [claimant=alice]
+  api: [epic=api]
+columns: [id, status, claimant, title]   # default `ls` columns
+board:
+  title: Team board
+  waiting: [blocked_on=owner]           # top section
+  waiting_label: Waiting on you
+  group_by: epic
+  first: [api]                          # group keys shown before the rest
+  columns: [id, status, claimant, next]
+  stale_days: 3
+  done_days: 7
+  out: board.html                       # relative to the store; this is the default
+  auto: true                            # re-render after every write command
+```
+
+With `board.auto: true`, `new`, `set`, `done`, `claim`, `release`, `ask`,
+`answer` and `migrate` re-render the board after writing. A failed
+render is reported on stderr and does not fail the write.
+
+`set`, `new` and `check` validate against this file; a write that breaks a
+field type or a rule is refused.
+
+## Layout
 
 ```
 .work/
-  config.yaml         # store config (gitignored)
-  inbox/
-    IN-0001.yaml      # inbox capture, schema_version: 1
+  config.yaml
+  .gitignore     # .lock, temp files, board.html
   items/
-    W-0001.yaml       # accepted work item, schema_version: 1
-  leases/
-    W-0001.yaml       # optional time-bounded claim
-  types/
-    research/
-      type.yaml       # type manifest
-      policy.md       # optional agent-facing type policy
-      scaffold/       # copied into spaces/ for typed work items
+    W-0001.yaml
 ```
 
-The schema is plain YAML. Edit by hand if you want; the CLI re-reads on
-every command.
+Writes take an exclusive `flock` on `.work/.lock` and replace files
+atomically. A file that fails to parse is skipped and reported (exit 1);
+it never hides the other items.
 
-## Status
+## Upgrading an older store
 
-`v0.x` — used in production by the author, contracts may shift before
-`v1.0`. Issues and PRs welcome.
+Stores from earlier versions had `inbox/`, `leases/` and `types/`.
+`work migrate --dry-run` lists the changes; `work migrate` adds
+`schema_version` to items, drops counters from `config.yaml`, turns open
+inbox entries into `ready` items (`source_inbox_id` records the origin) and
+unexpired leases into `claimant` + `claim_until`, then removes the old
+directories (kept if any entry in them cannot be read). It is idempotent;
+commit the store before running it so the removal can be undone.
 
 ## Philosophy
 
-What `work` is, what it isn't, and why:
-
-- [`docs/core-belief.md`](docs/core-belief.md) — manifesto.
-- [`docs/invariants.md`](docs/invariants.md) — verifiable hard constraints.
-- [`docs/anti-patterns.md`](docs/anti-patterns.md) — explicit refusals.
+- [`docs/core-belief.md`](docs/core-belief.md): what `work` is and isn't.
+- [`docs/invariants.md`](docs/invariants.md): verifiable hard constraints.
+- [`docs/anti-patterns.md`](docs/anti-patterns.md): explicit refusals.
 
 ## Where this came from
 
 `work` was extracted from
-[`agent-repo-kit`](https://github.com/gh-xj/agent-repo-kit), a kit for
-making repos legible to coding agents. ARK still ships a
-[`work-cli` skill](https://github.com/gh-xj/agent-repo-kit/tree/main/skills/work-cli)
-that teaches agents how to drive this binary.
+[`agent-repo-kit`](https://github.com/gh-xj/agent-repo-kit).
 
 ## License
 
