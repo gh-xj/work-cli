@@ -63,7 +63,10 @@ func (c *BoardCmd) Run(g *CLI) error {
 		return err
 	}
 	if g.JSON {
-		return g.emit(map[string]any{"store": g.Store, "board": out, "items": len(items)})
+		if err := g.emit(map[string]any{"store": g.Store, "board": out, "items": len(items)}); err != nil {
+			return err
+		}
+		return g.reportBad(bad)
 	}
 	fmt.Fprintln(g.stdout(), out)
 	return g.reportBad(bad)

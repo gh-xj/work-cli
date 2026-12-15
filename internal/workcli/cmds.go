@@ -344,7 +344,11 @@ func (c *CheckCmd) Run(g *CLI) error {
 			if p.Warning {
 				level = "warning"
 			}
-			fmt.Fprintf(g.stdout(), "%s: %s\n", level, p.Message)
+			msg := p.Message
+			if !strings.Contains(msg, filepath.Base(p.Path)) && !strings.HasPrefix(msg, strings.TrimSuffix(filepath.Base(p.Path), ".yaml")+":") {
+				msg = p.Path + ": " + msg
+			}
+			fmt.Fprintf(g.stdout(), "%s: %s\n", level, msg)
 		}
 		if errors == 0 {
 			fmt.Fprintf(g.stdout(), "work check: ok (%d warnings)\n", len(problems))

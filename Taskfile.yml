@@ -44,31 +44,51 @@ tasks:
     desc: Deterministic smoke checks for the work CLI
     deps: [build]
     cmds:
-      - mkdir -p test/smoke
-      - rm -f test/smoke/work-version.output.json
-      - ./bin/work --json version > test/smoke/work-version.output.json
-      - jq -e . test/smoke/work-version.output.json >/dev/null
+      - ./bin/work --json version | jq -e '.name == "work"' >/dev/null
       - |
-        WORK_SMOKE=$(mktemp -d)
-        ./bin/work --store "$WORK_SMOKE/.work" init
-        ./bin/work --store "$WORK_SMOKE/.work" inbox add "Captured idea" --body "raw note" --source smoke
-        ./bin/work --store "$WORK_SMOKE/.work" inbox --json >/dev/null
-        ./bin/work --store "$WORK_SMOKE/.work" triage accept IN-0001 --priority P1 --area smoke
-        ./bin/work --store "$WORK_SMOKE/.work" claim W-0001 --actor smoke --ttl 1h --json >/dev/null
-        ./bin/work --store "$WORK_SMOKE/.work" done W-0001 --summary "Smoke complete" --evidence "smoke verified" --json >/dev/null
-        ./bin/work --store "$WORK_SMOKE/.work" show W-0001 --json | jq -e '.item.status == "done" and .item.completed_at != null' >/dev/null
-        ./bin/work --store "$WORK_SMOKE/.work" migrate --dry-run --json >/dev/null
-        ./bin/work --store "$WORK_SMOKE/.work" migrate --json >/dev/null
-        ./bin/work --store "$WORK_SMOKE/.work" new "Research request" --type research --json >/dev/null
-        ./bin/work --store "$WORK_SMOKE/.work" show W-0002 --policy >/dev/null
-        ./bin/work --store "$WORK_SMOKE/.work" view ready --json >/dev/null
-        ./bin/work --store "$WORK_SMOKE/.work" show W-0001 --json >/dev/null
-        ./bin/work --store "$WORK_SMOKE/.work" show IN-0001 --json >/dev/null
-
-  qa:
-    desc: Black-box QA against the work CLI source via the work-cli-qa skill harness
-    cmds:
-      - go run ./.claude/skills/work-cli-qa/cli/main.go --repo-root . {{.CLI_ARGS}}
+        set -eu
+        S=$(mktemp -d)
+        trap 'rm -rf "$S"' EXIT
+        w() { ./bin/work --store "$S/.work" "$@"; }
+        w init
+        cat > "$S/.work/config.yaml" <<'YAML'
+        version: 1
+        fields:
+          epic:
+            type: enum
+            values: [api, web]
+        rules:
+          - when: [blocked_on=owner]
+            require: [ask!=]
+        views:
+          api: [epic=api]
+        board:
+          group_by: epic
+        YAML
+        w new "Smoke item" epic=api priority=P1 label=smoke
+        w new "Child item" parent=W-0001
+        if w new "Bad" bogus=1 2>/dev/null; then echo "unknown field accepted"; exit 1; fi
+        w set W-0001 next="check smoke" link+=https://example.test/1 label+=cli
+        w show W-0001 --json | jq -e '.schema_version == "v2" and .item.epic == "api" and (.item.labels | length) == 2 and .item.links[0] == "https://example.test/1"' >/dev/null
+        w --actor smoke claim W-0001 --for 1h
+        w show W-0001 --json | jq -e '.item.claimant == "smoke" and .item.status == "active" and .item.claim_until != null' >/dev/null
+        w view api --json | jq -e '[.items[].id] == ["W-0001"]' >/dev/null
+        if w --actor other set W-0001 next=steal 2>/dev/null; then echo "claim not enforced"; exit 1; fi
+        w --actor smoke ask W-0001 "Ship it?" --options "ship|wait"
+        w show W-0001 --json | jq -e '.item.status == "blocked" and .item.blocked_on == "owner" and .item.ask_options == ["ship","wait"]' >/dev/null
+        w --actor owner answer W-0001 1
+        w show W-0001 --json | jq -e '.item.status == "active" and .item.answers[0].answer == "ship" and .item.ask == null' >/dev/null
+        w --actor smoke done W-0001 smoke complete
+        w show W-0001 --json | jq -e '.item.status == "done" and .item.result == "smoke complete" and .item.completed_at != null' >/dev/null
+        w ls --json | jq -e '[.items[].id] == ["W-0002"]' >/dev/null
+        w brief W-0002 | grep -q "W-0001 Smoke item"
+        w check
+        w board -o "$S/board.html" >/dev/null
+        grep -qi "<!doctype html>" "$S/board.html"
+        w migrate --dry-run --json | jq -e '.migration.dry_run == true and (.migration.changes | length) == 0' >/dev/null
+        printf 'title: [broken\n' > "$S/.work/items/W-0003.yaml"
+        if w check >/dev/null 2>&1; then echo "check passed a broken file"; exit 1; fi
+        echo "smoke ok"
 
   ci:
     desc: Canonical CI contract command
