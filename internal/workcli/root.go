@@ -2,13 +2,19 @@
 package workcli
 
 import (
+	"encoding/json"
+	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
+	"strings"
 
 	"github.com/alecthomas/kong"
 
+	"github.com/gh-xj/work-cli/internal/appctx"
 	"github.com/gh-xj/work-cli/internal/cliruntime"
 	"github.com/gh-xj/work-cli/internal/log"
+	"github.com/gh-xj/work-cli/internal/work"
 )
 
 const binaryName = "work"
@@ -24,18 +30,25 @@ type CLI struct {
 	Verbose     bool             `short:"v" help:"enable debug logs"`
 	NoColor     bool             `name:"no-color" help:"disable colorized output"`
 	JSON        bool             `help:"emit machine-readable JSON output"`
-	Store       string           `help:"path to the work store" default:".work"`
+	Store       string           `help:"path to the work store" default:".work" env:"WORK_STORE"`
+	Actor       string           `help:"who is acting; recorded as updated_by and used by claim" env:"WORK_ACTOR"`
 	VersionFlag kong.VersionFlag `name:"version" help:"print version and exit"`
 
 	Init    InitCmd    `cmd:"" help:"initialize a work store"`
-	Inbox   InboxCmd   `cmd:"" help:"capture and list inbox items"`
-	Triage  TriageCmd  `cmd:"" help:"triage inbox items"`
-	New     NewCmd     `cmd:"" help:"create a work item"`
-	Claim   ClaimCmd   `cmd:"" help:"claim a work item lease"`
-	Done    DoneCmd    `cmd:"" help:"mark a work item done"`
-	Migrate MigrateCmd `cmd:"" help:"migrate older work store records"`
-	View    ViewCmd    `cmd:"" help:"list a named work view"`
-	Show    ShowCmd    `cmd:"" help:"show a work item"`
+	New     NewCmd     `cmd:"" help:"create a work item: work new \"<title>\" [key=value ...]"`
+	Set     SetCmd     `cmd:"" help:"change fields: work set <id> key=value key+=v key-=v ..."`
+	Done    DoneCmd    `cmd:"" help:"mark an item done with a one-line result"`
+	Claim   ClaimCmd   `cmd:"" help:"become an item's claimant (fails while someone else holds it)"`
+	Release ReleaseCmd `cmd:"" help:"give up a claim"`
+	Ask     AskCmd     `cmd:"" help:"park an item on a question for someone (default: owner)"`
+	Answer  AnswerCmd  `cmd:"" help:"answer an item's open question and unblock it"`
+	Ls      LsCmd      `cmd:"" help:"list items, open ones by default"`
+	View    ViewCmd    `cmd:"" help:"list a named view from config.yaml (ready, active, blocked, done, all built in)"`
+	Show    ShowCmd    `cmd:"" help:"print an item file as it is"`
+	Brief   BriefCmd   `cmd:"" help:"print an item with its parents and links, ready to hand to an agent"`
+	Check   CheckCmd   `cmd:"" help:"validate every item against config.yaml"`
+	Board   BoardCmd   `cmd:"" help:"render the store as a static HTML board"`
+	Migrate MigrateCmd `cmd:"" help:"bring an older store to this version"`
 	Version VersionCmd `cmd:"" help:"print build metadata"`
 
 	out io.Writer
@@ -56,6 +69,32 @@ func (c *CLI) stderr() io.Writer {
 	return os.Stderr
 }
 
+func (c *CLI) store() *work.Store { return work.New(c.Store) }
+
+func (c *CLI) write(assign []string) work.Write {
+	return work.Write{Assign: assign, Actor: c.Actor}
+}
+
+func (c *CLI) emit(payload map[string]any) error {
+	payload["schema_version"] = "v2"
+	enc := json.NewEncoder(c.stdout())
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	return enc.Encode(payload)
+}
+
+// reportBad prints files that failed to load and turns them into exit 1.
+func (c *CLI) reportBad(bad []work.LoadError) error {
+	if len(bad) == 0 {
+		return nil
+	}
+	for _, b := range bad {
+		fmt.Fprintf(c.stderr(), "work: skipped %s\n", b.Error())
+	}
+	return appctx.NewExitError(appctx.ExitError, "")
+}
+
+// Execute runs the CLI with process arguments.
 func Execute(args []string) int {
 	return execWriters(args, os.Stdout, os.Stderr)
 }
@@ -65,7 +104,7 @@ func execWriters(args []string, stdout, stderr io.Writer) int {
 	return cliruntime.Execute(cliruntime.Options{
 		Meta: cliruntime.Meta{
 			Name:        binaryName,
-			Description: "agent-native story/work CLI",
+			Description: "local-first work tracker: one YAML file per item in .work/items",
 			Version:     effectiveAppVersion(),
 			Commit:      appCommit,
 			Date:        appDate,
@@ -78,4 +117,24 @@ func execWriters(args []string, stdout, stderr io.Writer) int {
 			log.Setup(log.Options{Verbose: cli.Verbose, NoColor: cli.NoColor, Writer: stderr})
 		},
 	})
+}
+
+func effectiveAppVersion() string {
+	if appVersion != "dev" && appVersion != "" {
+		return appVersion
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "")
+	}
+	return appVersion
+}
+
+type VersionCmd struct{}
+
+func (c *VersionCmd) Run(g *CLI) error {
+	if g.JSON {
+		return g.emit(map[string]any{"name": binaryName, "version": effectiveAppVersion(), "commit": appCommit, "date": appDate})
+	}
+	_, err := fmt.Fprintf(g.stdout(), "%s %s (%s, %s)\n", binaryName, effectiveAppVersion(), appCommit, appDate)
+	return err
 }

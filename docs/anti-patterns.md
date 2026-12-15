@@ -1,156 +1,156 @@
 # Anti-Patterns
 
-Categories of feature that look reasonable on a feature request but invert
-one of the invariants or beliefs. They are out of scope without an RFC.
-Cite by ID in PR review (e.g. "matches ANTI-1").
+Features that look reasonable in a request but invert an invariant or a
+belief. Out of scope without an RFC. Cite by ID in PR review (e.g.
+"matches ANTI-1").
 
-For positive identity, see [`core-belief.md`](core-belief.md).
-For verifiable hard constraints, see [`invariants.md`](invariants.md).
+For identity, see [`core-belief.md`](core-belief.md).
+For verifiable constraints, see [`invariants.md`](invariants.md).
 
 ---
 
 ## ANTI-1 &nbsp; Daemons or long-running processes
 
-**Looks like:** `work daemon`, `work watch`, `work serve`, a continuous
-poller that reads the inbox or claims work in the background.
+**Looks like:** `work daemon`, `work watch`, `work serve`, a poller that
+claims work or refreshes the board in the background.
 
-**Why not:** every `work` command must work from a cold disk. A daemon
-introduces IPC, recovery, lifecycle, "is the daemon up?" failure modes,
-and an in-memory source of truth that the file system cannot see.
+**Why not:** every command must work from a cold disk. A daemon brings
+IPC, recovery, "is it up?" failures, and an in-memory truth the file
+system cannot see.
 
-**Instead:** if the use case is "run something on a tick", drive it from
-`cron`/`launchd`/CI. If the use case is cross-repo aggregation, write a
-read-only on-demand aggregator that fans out to per-store `work` calls.
+**Instead:** drive ticks from `cron`/`launchd`/CI. Keep the board fresh
+with `board.auto`, which re-renders inside the write command that changed
+the store. Cross-store views use `ls --from`, read-only and on demand.
 
-*Inverts INV-10, belief #3.*
+*Inverts INV-12, belief #4.*
 
 ---
 
 ## ANTI-2 &nbsp; External service or account dependency
 
-**Looks like:** required Linear/GitHub/Slack tokens, mandatory `work
-login`, a remote registry of work items, a sync server, OAuth in the
-binary.
+**Looks like:** required Linear/GitHub/Slack tokens, `work login`, a
+remote registry of items, a sync server.
 
-**Why not:** the disk you own is the only authority. The moment a `work`
-command requires a remote service to function, the local-first contract
-is broken: offline use stops working, the user inherits the service's
-uptime, and the store stops being self-contained.
+**Why not:** the disk you own is the only authority. Once a command needs
+a service, offline use stops working and the store stops being
+self-contained.
 
-**Instead:** read-only adapters that *augment* `.work/` with external
-data are acceptable as separate tools. Centralising the store is not.
+**Instead:** separate tools may read `.work/` or write keys through
+`work set`. Centralising the store is not an option.
 
-*Inverts INV-10, belief #4.*
+*Inverts INV-12, belief #5.*
 
 ---
 
-## ANTI-3 &nbsp; Persistent caches, indices, or sidecar databases
+## ANTI-3 &nbsp; Caches, indices, or sidecar databases
 
-**Looks like:** `.work/index.db`, `.work/cache/`, an in-memory cache
-shared between subcommand invocations, a SQLite index of work items, a
-"warm start" mode that skips re-reading YAML.
+**Looks like:** `.work/index.db`, `.work/cache/`, an id counter in
+`config.yaml`, a "warm start" that skips re-reading YAML.
 
-**Why not:** caches age, indices drift, half-written sidecars are their
-own bug class. The YAML files are the truth; anything derived from them
-is one race away from being a second truth that disagrees.
+**Why not:** caches age and indices drift; anything derived and read back
+is one race away from a second truth. Older versions kept counters in
+`config.yaml`; `migrate` removes them and ids now come from `items/`.
 
-**Instead:** if YAML reading is too slow on a real `.work/`, profile and
-fix the YAML reader, not the absence of caching.
+**Instead:** read the files every time. `board.html` is derived output
+that nothing reads back; that is the limit.
 
-*Inverts INV-7's recovery model, belief #3.*
+*Inverts belief #2, belief #4.*
 
 ---
 
-## ANTI-4 &nbsp; Encoding coordination state into `WorkItem.status`
+## ANTI-4 &nbsp; Coordination or review state in `status`
 
-**Looks like:** adding a `claimed` status, an `in_progress` status, a
-`reviewing` status. Mutating `status` to `active` to mean "an agent is
-running on this".
+**Looks like:** a `claimed`, `in_progress`, `reviewing` or `waiting`
+status; setting `active` to mean "an agent is on it".
 
-**Why not:** `status` is lifecycle. Coordination is who-holds-the-thing.
-History is what-was-attempted. Once a single field encodes two of these,
-downstream readers cannot tell them apart.
+**Why not:** `status` is lifecycle. Once one field encodes two facts,
+readers cannot tell them apart.
 
-**Instead:** lease records (`.work/leases/W-NNNN.yaml`) for coordination.
-Append-only attempt logs for history. Both are first-class structures
-with their own files.
+**Instead:** `claimant` + `claim_until` say who holds it; `blocked_on` +
+`ask` say what it waits for; store-specific stages are a declared enum
+field (`stage: {type: enum, values: [...]}`) next to `status`.
 
-*Inverts INV-6, INV-8, belief #6.*
+*Inverts INV-6, INV-7, belief #7.*
 
 ---
 
 ## ANTI-5 &nbsp; Vendor-coupled identity
 
-**Looks like:** an `agent` enum constrained to `codex`, `claude`, `gpt`.
-Treating the model name as identity. Hard-coding `anthropic` or `openai`
-into the schema. Requiring URN-style IDs like `agent://anthropic/opus-4.7`.
+**Looks like:** an actor enum of `codex`, `claude`, `gpt`; model names as
+identity; parsing `agent:claude:laptop` into parts.
 
-**Why not:** models are renamed; runtimes change shape; vendors come and
-go. Any schema field that names a runtime inherits that runtime's
-lifetime. A future runtime that wants to drive `work` should not need a
-`work` release.
+**Why not:** models get renamed and runtimes change shape. A field that
+names a runtime inherits its lifetime, and a new runtime should not need
+a `work` release.
 
-**Instead:** `actor.id` is opaque. `actor.kind` is one of three coarse
-categories (`human`, `agent`, `automation`). `actor.runtime` and
-`actor.model` are optional informational metadata.
+**Instead:** `--actor` is an opaque string. Conventions such as
+`alice@laptop` or `agent:review` are documentation, not parsed.
 
-*Inverts INV-9, belief #5.*
+*Inverts INV-11, belief #6.*
 
 ---
 
-## ANTI-6 &nbsp; Configurable workflow or transition graph
+## ANTI-6 &nbsp; Workflow or transition graphs
 
-**Looks like:** `.work/workflow.yaml` declaring "ready can transition to
-reviewing only via this command", "transitions require a comment", "this
-status is terminal and irreversible". Per-team status enums.
+**Looks like:** `config.yaml` declaring "ready may move to done only via
+review", required comments on transitions, per-team status sets.
 
-**Why not:** `work` is not a workflow engine. The five lifecycle statuses
-are deliberately coarse. Adding configurability turns the tracker into a
-state machine that has to validate, audit, and version transitions —
-features for a different audience (Jira does this well).
+**Why not:** `work` is not a workflow engine. Validating transitions means
+auditing and versioning them, which serves a different audience.
 
-**Instead:** if a team needs richer workflow, that lives outside `work`.
-Compose `work update --status` with the team's own checks; do not push
-the checks into the tracker.
+**Instead:** `rules:` check the state an item is in (`when` / `require`
+over its fields), never the path it took. Richer workflow lives outside
+`work` and calls `work set`.
 
-*Inverts belief #9.*
+*Inverts INV-6, belief #10.*
 
 ---
 
-## ANTI-7 &nbsp; Lifecycle hooks that execute code
+## ANTI-7 &nbsp; Hooks that execute code
 
-**Looks like:** `.work/hooks/before-claim.sh`, an `after_create` shell
-hook in a type scaffold, a `pre-status-change` validator script, a
-"webhook on triage" emitter.
+**Looks like:** `.work/hooks/before-claim.sh`, an `after_create` script, a
+webhook on `done`.
 
-**Why not:** hooks turn the tracker into an execution environment. The
-moment `work` runs arbitrary code on user state changes, it acquires the
-sandbox, retry, error-propagation, and security surface of an
-orchestrator — exactly the boundary `work` declines to cross.
+**Why not:** running user code on state changes makes `work` an execution
+environment with sandboxing, retries and a security surface.
 
-**Instead:** prose files like `RULES.md` and `notes.md` shipped in type
-scaffolds are descriptive and read by agents. The CLI does not execute
-them.
+**Instead:** wrap the CLI. A script that runs `work done` and then
+notifies is the caller's code, not the tracker's.
 
-*Inverts INV-10, belief #1.*
+*Inverts INV-12, belief #1.*
 
 ---
 
-## ANTI-8 &nbsp; Friction at capture, automation at commitment
+## ANTI-8 &nbsp; State that changes by itself
 
-**Looks like:** required `--area` or `--priority` on `inbox add`.
-Auto-promotion of inbox entries older than N days into work items.
-Mandatory scope estimates. AI-suggested priorities applied without
-review.
+**Looks like:** claims that delete themselves on expiry, items that go
+`cancelled` after N days idle, auto-escalating priority.
 
-**Why not:** capture must stay cheap so ideas don't die in the mind.
-Triage must stay deliberate so the backlog reflects intent. Inverting
-either side of this asymmetry makes both halves worse.
+**Why not:** a file should change only when someone ran a command. Silent
+time-based edits make history unexplainable and are not reversible by the
+person who never saw them happen.
 
-**Instead:** all `inbox add` flags are optional. Triage is a manual
-decision via `work triage accept`, not a timeout.
+**Instead:** report, don't act. An expired claim stops blocking writes and
+`check` warns about it; the board marks stale items. A person or a
+scheduled job decides and runs `work set`.
 
-*Inverts belief #8.*
+*Inverts belief #1, belief #11.*
+
+---
+
+## ANTI-9 &nbsp; Rewriting what was not touched
+
+**Looks like:** loading an item into a struct and saving it back,
+normalising key order or quoting on every write, dropping keys the CLI
+does not know.
+
+**Why not:** people and other tools edit these files. A write that
+reformats or drops their keys destroys information and produces noisy
+diffs.
+
+**Instead:** edit through `Doc`, which rewrites only the touched keys.
+
+*Inverts INV-4, belief #3.*
 
 ---
 

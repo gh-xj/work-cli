@@ -1,132 +1,147 @@
 # Invariants
 
-These are the facts about `work` that must remain true. Each is grounded in
-the current code and verifiable without running the binary. Cite by ID in
-PR review (e.g. "violates INV-4").
+Facts about `work` that must remain true. Each is grounded in the current
+code and checkable without running the binary. Cite by ID in PR review
+(e.g. "violates INV-4").
 
-For aspirational identity, see [`core-belief.md`](core-belief.md).
+For identity, see [`core-belief.md`](core-belief.md).
 For explicit refusals, see [`anti-patterns.md`](anti-patterns.md).
 
 ---
 
 ## INV-1 &nbsp; `os.Exit` lives only in `cmd/work/main.go`
 
-Every other path returns an `int` through `cliruntime.Execute`. This is what
-keeps the binary end-to-end testable via `execWriters` in `root_test.go`.
+Every other path returns an `int` through `cliruntime.Execute`; kong's own
+exits are captured by `kong.Exit`. This keeps the CLI testable end to end
+through `execWriters`.
 
 **Verify** &nbsp; `grep -rn 'os\.Exit' cmd/ internal/` returns exactly one
-match — `cmd/work/main.go`.
+match, in `cmd/work/main.go`.
 
 ---
 
-## INV-2 &nbsp; Every leaf subcommand has a `Run(*CLI) error` method
+## INV-2 &nbsp; Every leaf command is a struct with `Run(*CLI) error`
 
-No package-level state. Every `*Cmd` struct registered as a Kong leaf
-command in `internal/workcli/` reads from the `*CLI` globals (verbose,
-JSON, store path, writers).
+No package-level state. Commands read the store path, actor, JSON mode
+and writers from the `CLI` globals.
 
-**Verify** &nbsp; `grep -rn 'func .*Run.*\*CLI.*error' internal/workcli/`
-matches every leaf command (Init, InboxAdd, InboxList, TriageAccept, New,
-Claim, Done, Migrate, View, Show, Version).
-
----
-
-## INV-3 &nbsp; The `workStore` interface is the only seam tests substitute
-
-`internal/workcli/service.go` declares the `workStore` interface and a
-package-level `openWorkStore` var. Tests install a fake by reassigning
-that var (`installFakeStore` in `root_test.go`). No production code may
-reach around the interface.
-
-**Verify** &nbsp; `grep -rn 'openWorkStore' internal/workcli/` shows the
-declaration, exactly one production caller (`(*CLI).workStore()`), and
-test reassignments only.
+**Verify** &nbsp; the number of `func (c *XxxCmd) Run(g *CLI) error`
+methods in `internal/workcli/` equals the number of `cmd:""` fields on
+`CLI` in `root.go`.
 
 ---
 
-## INV-4 &nbsp; Mutations to durable records are atomic and serialised
+## INV-3 &nbsp; Record writes are locked and atomic
 
-Every write to `.work/items/W-NNNN.yaml`, `.work/inbox/IN-NNNN.yaml`,
-`.work/leases/W-NNNN.yaml`, or `.work/config.yaml` goes through
-`writeFileAtomic` in `internal/work/store.go`. Multi-step mutations are
-wrapped in `withMutationLock`, a cross-process file lock at `.work/.lock`.
-Type-scaffold materialisation is atomic at the directory level
-(stage-and-rename in `internal/work/presets.go`).
+Every item write goes through `Store.Create` or `Store.Update` (or
+`Migrate`), which run under an exclusive `flock` on `.work/.lock` and
+write with `writeAtomic` (temp file in the same directory, then rename).
+The kernel drops the lock when a process dies; there is no stale-lock
+recovery to get wrong.
 
-**Verify** &nbsp; In `internal/work/store.go`, every public mutation method
-calls `withMutationLock`; YAML writes pass through `writeYAMLFile` →
-`writeFileAtomic`.
-
----
-
-## INV-5 &nbsp; `--json` output is stamped with `schema_version: "v1"` automatically
-
-`emitJSON` in `internal/workcli/output.go` stamps `schema_version: "v1"` on
-every payload before delegating to `appio.WriteJSON`. Subcommands must not
-hand-roll JSON.
-
-**Verify** &nbsp; `grep -rn 'json\.Marshal\|json\.NewEncoder'
-internal/workcli/` returns no matches.
+**Verify** &nbsp; in `internal/work/`, `writeAtomic` is called only from
+`Store.save`, `Store.Init` and `Store.Migrate`, and `save` is reached only
+inside `s.locked(...)`. The only `os.WriteFile` in production code writes the
+derived board HTML in `internal/workcli/board.go` (`work board` and the
+`board.auto` refresh); the board is output, not a record.
 
 ---
 
-## INV-6 &nbsp; `WorkStatus` is exactly `{ready, active, blocked, done, cancelled}`
+## INV-4 &nbsp; Writes are lossless
 
-Adding, removing, or renaming a status is a breaking change to every store
-ever written.
+An item is edited as a `Doc`: keys a command does not touch keep their
+original lines byte for byte, including comments, order, quoting and keys
+`work` does not know. Item files are never unmarshalled into a struct and
+marshalled back.
 
-**Verify** &nbsp; `internal/work/types.go` declares exactly these five
-`WorkStatus` constants.
-
----
-
-## INV-7 &nbsp; Every durable record carries `schema_version`
-
-`WorkItem` and `InboxItem` both have `SchemaVersion int` as a YAML/JSON
-field. Records without `schema_version` read as v1. Records above the
-current supported version are rejected, never silently rewritten.
-`work migrate` backfills the field on older records.
-
-**Verify** &nbsp; `internal/work/types.go` shows the field on both types
-with `yaml:"schema_version"` and `json:"schema_version"` tags.
+**Verify** &nbsp; `TestDocUntouchedRoundTrip` and
+`TestDocEditKeepsEverythingElse` in `internal/work/doc_test.go`, and
+`TestLosslessEditOfHandWrittenFile` in `internal/workcli/cli_test.go`.
 
 ---
 
-## INV-8 &nbsp; `WorkItem.status` encodes lifecycle only
+## INV-5 &nbsp; `--json` output is stamped `schema_version: "v2"`
 
-Coordination state lives in `.work/leases/W-NNNN.yaml`. History (attempts,
-outcomes) lives in `.work/spaces/W-NNNN/attempts/`. PR/review state, if
-ever modeled, lives in its own record. Folding any of these into `status`
-silently overloads the field and is a breaking change to its meaning.
+All JSON leaves through `CLI.emit` in `internal/workcli/root.go`.
 
-**Verify** &nbsp; Review — no production code path sets `WorkItem.status`
-to anything outside the five values from INV-6.
+**Verify** &nbsp; `grep -rn 'json\.NewEncoder\|json\.Marshal'
+internal/workcli/ --include='*.go' --exclude='*_test.go'` matches only
+`emit`.
 
 ---
 
-## INV-9 &nbsp; `actor.id` is treated as an opaque string
+## INV-6 &nbsp; Status is exactly `{ready, active, blocked, done, cancelled}`
 
-The schema does not parse, validate, or interpret model name, runtime, or
-vendor from `actor.id`. Recommended forms (`xj@laptop`,
-`agent:codex:xj-mac`, `automation:github-actions`) are documentation
-conventions, not parsed contracts.
+`config.yaml` may rename them for display (`statuses:`) but cannot add,
+remove or redefine them; `config.validate` rejects `values` on `status`.
 
-**Verify** &nbsp; `internal/work/types.go` types `Actor.ID` as plain
-`string`; no parser anywhere reads structure from its content.
+**Verify** &nbsp; `var Statuses` in `internal/work/config.go` lists these
+five.
 
 ---
 
-## INV-10 &nbsp; Core operation is offline
+## INV-7 &nbsp; `status` is lifecycle only
 
-No subcommand requires network access for its primary function. Each
-command runs to completion against a cold disk and exits. The single
-opt-in network call lives in `internal/workcli/version.go`, where
-`work version --check` queries `api.github.com/repos/gh-xj/work-cli/releases/latest`
-to detect stale installed binaries. Removing that path leaves the binary
-fully functional.
+Who holds an item is `claimant` (+ `claim_until`); what it waits on is
+`blocked_on` + `ask`. Commands derive status from these (`claim` moves
+`ready` to `active`, `ask` to `blocked`, `answer` back to `active`) but
+never invent a status to mean "claimed" or "in review".
 
-**Verify** &nbsp; `grep -rn 'net/http' internal/workcli/` matches only
-`version.go`.
+**Verify** &nbsp; every `Doc.Set("status", ...)` in `internal/work/`
+writes one of the INV-6 values.
+
+---
+
+## INV-8 &nbsp; Managed keys are written only by `work`
+
+`schema_version`, `id`, `created_at`, `updated_at`, `updated_by`,
+`completed_at`, `blocked_since` and `answers` are refused by `set` and
+cannot be declared in `config.yaml`. `completed_at` follows
+`status=done`; `blocked_since` follows `blocked_on`.
+
+**Verify** &nbsp; `managedFields` in `internal/work/config.go`;
+`Apply` and `Config.validate` reject them; `Store.finish` derives the
+stamps.
+
+---
+
+## INV-9 &nbsp; Only declared keys can be set; unknown keys on disk survive
+
+`set` and `new` accept core fields plus those declared under `fields:`.
+A key that is in a file but declared nowhere is kept and not validated.
+
+**Verify** &nbsp; `Apply` in `internal/work/apply.go` fails with
+`unknown field`; `Validate` skips keys `Config.Field` does not know.
+
+---
+
+## INV-10 &nbsp; One bad file never hides the rest
+
+`Store.Items` returns unreadable files as `LoadError` next to the good
+items. Commands print them on stderr and exit 1; `check` reports them as
+errors.
+
+**Verify** &nbsp; `TestCheckExitCode` in `internal/workcli/cli_test.go`.
+
+---
+
+## INV-11 &nbsp; Actors are opaque strings
+
+`--actor`/`WORK_ACTOR`, `claimant`, `blocked_on` and `updated_by` are
+compared for equality only. Nothing parses a model, runtime or vendor out
+of them.
+
+**Verify** &nbsp; review: the only operations on these values are `==`
+and copying.
+
+---
+
+## INV-12 &nbsp; Offline
+
+No command touches the network.
+
+**Verify** &nbsp; `grep -rn 'net/http\|net\.Dial' cmd/ internal/` returns
+nothing.
 
 ---
 
