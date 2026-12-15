@@ -28,7 +28,7 @@ type Field struct {
 	Labels   map[string]string `yaml:"labels,omitempty"` // display names of enum values
 	Label    string            `yaml:"label,omitempty"`  // display name of the field
 	Required bool              `yaml:"required,omitempty"`
-	Max      int               `yaml:"max,omitempty"`     // most characters (runes) a line value may have
+	Width    int               `yaml:"width,omitempty"`   // most display columns a line value may take (CJK counts 2)
 	Pattern  string            `yaml:"pattern,omitempty"` // regular expression a non-empty value must match
 	Fixed    bool              `yaml:"fixed,omitempty"`   // once set, changing or removing it needs --force
 }

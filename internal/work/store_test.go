@@ -249,7 +249,7 @@ func TestMigrateOldStore(t *testing.T) {
 func TestShortFieldRules(t *testing.T) {
 	s := newStore(t, `version: 1
 fields:
-  short: {required: true, max: 9, pattern: '^[^·]+·[^·]+$', fixed: true}
+  short: {required: true, width: 17, pattern: '^[^·]+·[^·]+$', fixed: true}
 `)
 	w := Write{Actor: "a"}
 	if _, err := s.Create("no short", w); err == nil {

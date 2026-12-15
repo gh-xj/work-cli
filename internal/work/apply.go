@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode/utf8"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 )
@@ -166,8 +166,8 @@ func Validate(it *Item, cfg Config, exists func(id string) bool) []error {
 			if f.Required && strings.TrimSpace(v) == "" {
 				bad("%s is required", key)
 			}
-			if f.Max > 0 && utf8.RuneCountInString(v) > f.Max {
-				bad("%s %q is longer than %d characters", key, v, f.Max)
+			if f.Width > 0 && DisplayWidth(v) > f.Width {
+				bad("%s %q is %d columns wide, more than %d (CJK counts 2)", key, v, DisplayWidth(v), f.Width)
 			}
 			if f.Pattern != "" && v != "" {
 				if re, err := regexp.Compile(f.Pattern); err == nil && !re.MatchString(v) {
@@ -209,4 +209,20 @@ func requiredKeys(cfg Config) []string {
 		}
 	}
 	return out
+}
+
+// DisplayWidth counts terminal columns: Han, kana, Hangul, CJK punctuation
+// and fullwidth forms take two, everything else one.
+func DisplayWidth(s string) int {
+	n := 0
+	for _, r := range s {
+		switch {
+		case unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul),
+			r >= 0x3000 && r <= 0x303F, r >= 0xFF01 && r <= 0xFF60, r >= 0xFFE0 && r <= 0xFFE6:
+			n += 2
+		default:
+			n++
+		}
+	}
+	return n
 }

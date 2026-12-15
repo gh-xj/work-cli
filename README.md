@@ -149,7 +149,7 @@ fields:                     # extra keys `set` accepts
     label: Gate
   short:                    # a core field; the declaration adds checks
     required: true
-    max: 9                  # characters, counted as runes
+    width: 17               # display columns: CJK counts 2, so 8 CJK characters plus the dot
     pattern: '^[^·]+·[^·]+$' # "object·action"
     fixed: true             # changing it later needs --force
 statuses:                   # display names only; the five statuses are fixed
