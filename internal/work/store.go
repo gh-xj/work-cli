@@ -283,6 +283,7 @@ func (s *Store) Update(id string, w Write, fn func(it *Item, cfg Config, now str
 				return err
 			}
 		}
+		before := fixedValues(it, cfg)
 		if fn != nil {
 			if err := fn(it, cfg, now); err != nil {
 				return err
@@ -291,6 +292,13 @@ func (s *Store) Update(id string, w Write, fn func(it *Item, cfg Config, now str
 		if err := Apply(it, cfg, w.Assign); err != nil {
 			return err
 		}
+		if !w.Force {
+			for key, v := range before {
+				if it.Doc.Get(key) != v {
+					return fmt.Errorf("%s: %s is fixed once set (%q); use --force to change it", it.ID, key, v)
+				}
+			}
+		}
 		if err := s.finish(it, cfg, w, now); err != nil {
 			return err
 		}
@@ -298,6 +306,17 @@ func (s *Store) Update(id string, w Write, fn func(it *Item, cfg Config, now str
 		return s.save(it)
 	})
 	return out, err
+}
+
+// fixedValues returns the set values of fields declared fixed.
+func fixedValues(it *Item, cfg Config) map[string]string {
+	out := map[string]string{}
+	for _, k := range cfg.FieldNames() {
+		if f, _ := cfg.Field(k); f.Fixed && it.Doc.Get(k) != "" {
+			out[k] = it.Doc.Get(k)
+		}
+	}
+	return out
 }
 
 // finish derives the stamps and validates.

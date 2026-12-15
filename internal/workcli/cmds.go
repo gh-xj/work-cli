@@ -151,7 +151,11 @@ func (g *CLI) printItem(it *work.Item, plain string) error {
 		_, err := fmt.Fprintln(g.stdout(), plain)
 		return err
 	}
-	_, err := fmt.Fprintf(g.stdout(), "%s\t%s\t%s\n", it.ID, it.Status(), it.Get("title"))
+	name := it.ID
+	if sh := it.Get("short"); sh != "" {
+		name = sh + "\t" + it.ID
+	}
+	_, err := fmt.Fprintf(g.stdout(), "%s\t%s\t%s\n", name, it.Status(), it.Get("title"))
 	return err
 }
 
@@ -236,6 +240,12 @@ func (g *CLI) list(where []string, all bool, cols string, from []string) error {
 	}
 	if len(columns) == 0 {
 		columns = []string{"id", "status", "claimant", "title"}
+		for _, r := range rows {
+			if r.item.Get("short") != "" {
+				columns = append([]string{"short"}, columns...)
+				break
+			}
+		}
 	}
 	if g.JSON {
 		out := make([]map[string]any, 0, len(rows))

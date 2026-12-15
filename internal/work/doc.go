@@ -262,7 +262,7 @@ func (d *Doc) Delete(key string) {
 // keyOrder is where new keys go relative to keys already in the file. Keys
 // not listed go before the trailing timestamps.
 var keyOrder = []string{
-	"schema_version", "id", "title", "type", "kind", "epic", "parent", "status", "priority", "area",
+	"schema_version", "id", "short", "title", "type", "kind", "epic", "parent", "status", "priority", "area",
 	"claimant", "claim_until", "next", "gate", "eta", "blocked_on", "blocked_since", "ask", "ask_options",
 	"result", "links", "labels", "description", "answers",
 	"created_at", "updated_at", "updated_by", "completed_at",

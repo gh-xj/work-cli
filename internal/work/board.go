@@ -30,7 +30,7 @@ h1{font-size:18px;margin:0 0 2px} h2{font-size:15px;margin:26px 0 6px} .meta{col
 table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--line)}
 th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-size:12px;color:var(--mute);font-weight:500;white-space:nowrap} tr:last-child td{border-bottom:0}
-td.id{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--mute)} td.n{white-space:nowrap}
+td.id{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--mute)} td.name{white-space:nowrap} td.name b{font-weight:600} a.id{color:var(--mute);font-size:.8em;text-decoration:none;font-variant-numeric:tabular-nums} :target{background:#fff6d5} td.n{white-space:nowrap}
 .wait table{border-color:var(--warn)} .wait h2{color:var(--warn)} .wait td.ask{background:var(--warnbg)}
 .wait ol{margin:4px 0 0;padding-left:20px}
 .chip{display:inline-block;padding:0 7px;border-radius:9px;font-size:12px;border:1px solid var(--line);white-space:nowrap}
@@ -144,7 +144,7 @@ func writeWaiting(w *strings.Builder, cfg Config, label string, waiting []*Item,
 		esc(cfg.FieldLabel("id")), esc(cfg.FieldLabel("ask")), esc(cfg.FieldLabel("title")),
 		esc(cfg.FieldLabel("blocked_on")), esc(cfg.FieldLabel("claimant")))
 	for _, it := range waiting {
-		fmt.Fprintf(w, `<tr><td class="id">%s</td><td class="ask">%s`, esc(it.ID), esc(it.Get("ask")))
+		fmt.Fprintf(w, `<tr>%s<td class="ask">%s`, nameCell(it, "w-"), esc(it.Get("ask")))
 		if opts := it.Doc.List("ask_options"); len(opts) > 0 {
 			w.WriteString("<ol>")
 			for _, o := range opts {
@@ -267,7 +267,12 @@ func writeGroups(w *strings.Builder, cfg Config, open []*Item, cardFilter []Filt
 		}
 		fmt.Fprintf(w, "<section><h2>%s (%d)</h2>", esc(heading), len(g.rows))
 		if c := g.card; c != nil {
-			fmt.Fprintf(w, `<p class="mission">%s · <b>%s</b>`, esc(c.ID), esc(c.Get("title")))
+			idLink := fmt.Sprintf(`<a class="id" href="#%s">%s</a>`, esc(c.ID), esc(c.ID))
+			if sh := c.Get("short"); sh != "" {
+				fmt.Fprintf(w, `<p class="mission" id="%s"><b>%s</b> %s · %s`, esc(c.ID), esc(sh), idLink, esc(c.Get("title")))
+			} else {
+				fmt.Fprintf(w, `<p class="mission" id="%s">%s · <b>%s</b>`, esc(c.ID), idLink, esc(c.Get("title")))
+			}
 			if d := c.Get("description"); d != "" {
 				fmt.Fprintf(w, "<br>%s", strings.ReplaceAll(esc(strings.TrimSpace(d)), "\n", "<br>"))
 			}
@@ -317,12 +322,26 @@ func sortRows(rows []*Item) {
 	})
 }
 
+// nameCell is the first cell of a row: the short name in bold with the id in
+// small type, or the id alone. The cell carries the id as its anchor, so
+// board.html#W-0001 jumps to the item; prefix keeps a second row of the same
+// item (in the waiting section) from reusing the anchor.
+func nameCell(it *Item, prefix string) string {
+	id := esc(it.ID)
+	if sh := it.Get("short"); sh != "" {
+		return fmt.Sprintf(`<td class="name" id="%s%s"><b>%s</b> <a class="id" href="#%s%s">%s</a></td>`, prefix, id, esc(sh), prefix, id, id)
+	}
+	return fmt.Sprintf(`<td class="id" id="%s%s"><a class="id" href="#%s%s">%s</a></td>`, prefix, id, prefix, id, id)
+}
+
 func writeRow(w *strings.Builder, cfg Config, it *Item, columns []string, staleDays int, now time.Time) {
 	w.WriteString("<tr>")
 	for _, col := range columns {
 		switch col {
 		case "id":
-			fmt.Fprintf(w, `<td class="id">%s</td>`, esc(it.ID))
+			w.WriteString(nameCell(it, ""))
+		case "short":
+			// shown with the id
 		case "title":
 			fmt.Fprintf(w, "<td>%s", esc(it.Get("title")))
 			if bo := it.Get("blocked_on"); bo != "" {
@@ -365,8 +384,8 @@ func writeDone(w *strings.Builder, cfg Config, done []*Item, doneDays int, now t
 	fmt.Fprintf(w, "<tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>completed</th></tr>",
 		esc(cfg.FieldLabel("id")), esc(cfg.FieldLabel("title")), esc(cfg.FieldLabel("result")), esc(cfg.FieldLabel("links")))
 	for _, it := range done {
-		fmt.Fprintf(w, `<tr><td class="id">%s</td><td>%s</td><td>%s</td><td>%s</td><td class="n">%s</td></tr>`+"\n",
-			esc(it.ID), esc(it.Get("title")), esc(it.Get("result")), linksHTML(it.Doc.List("links")), esc(age(it.Get("completed_at"), now)))
+		fmt.Fprintf(w, `<tr>%s<td>%s</td><td>%s</td><td>%s</td><td class="n">%s</td></tr>`+"\n",
+			nameCell(it, ""), esc(it.Get("title")), esc(it.Get("result")), linksHTML(it.Doc.List("links")), esc(age(it.Get("completed_at"), now)))
 	}
 	w.WriteString("</table></details>\n")
 }

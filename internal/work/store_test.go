@@ -245,3 +245,33 @@ func TestMigrateOldStore(t *testing.T) {
 		t.Fatalf("config still has counters:\n%s", cfg)
 	}
 }
+
+func TestShortFieldRules(t *testing.T) {
+	s := newStore(t, `version: 1
+fields:
+  short: {required: true, max: 9, pattern: '^[^·]+·[^·]+$', fixed: true}
+`)
+	w := Write{Actor: "a"}
+	if _, err := s.Create("no short", w); err == nil {
+		t.Fatal("create without short should fail")
+	}
+	if _, err := s.Create("bad", Write{Actor: "a", Assign: []string{"short=没有点"}}); err == nil {
+		t.Fatal("short without · should fail")
+	}
+	if _, err := s.Create("long", Write{Actor: "a", Assign: []string{"short=一二三四五·六七八九"}}); err == nil {
+		t.Fatal("10-character short should fail")
+	}
+	it, err := s.Create("ok", Write{Actor: "a", Assign: []string{"short=看板·造数"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(it.ID, Write{Actor: "a", Assign: []string{"short=看板·别名"}}, nil); err == nil {
+		t.Fatal("changing a fixed short should need --force")
+	}
+	if _, err := s.Update(it.ID, Write{Actor: "a", Assign: []string{"next=x"}}, nil); err != nil {
+		t.Fatalf("other writes must still work: %v", err)
+	}
+	if _, err := s.Update(it.ID, Write{Actor: "a", Force: true, Assign: []string{"short=看板·别名"}}, nil); err != nil {
+		t.Fatalf("--force should change it: %v", err)
+	}
+}

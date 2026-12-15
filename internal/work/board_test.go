@@ -132,7 +132,7 @@ func TestBoardGroupingAndCard(t *testing.T) {
 		t.Errorf("group order: want data (First), 告警, then ungrouped; got %d %d %d", iData, iAlert, iNone)
 	}
 	alert := out[iAlert:iNone]
-	for _, want := range []string{`<p class="mission">W-0001 · <b>alert epic</b>`, "mission &lt;m&gt;", "milestone 2", "agent-a", "W-0002", `<span class="chip s-active">进行中</span>`} {
+	for _, want := range []string{`<p class="mission" id="W-0001"><a class="id" href="#W-0001">W-0001</a> · <b>alert epic</b>`, "mission &lt;m&gt;", "milestone 2", "agent-a", "W-0002", `<span class="chip s-active">进行中</span>`} {
 		if !strings.Contains(alert, want) {
 			t.Errorf("alert group missing %q", want)
 		}
@@ -148,7 +148,7 @@ func TestBoardCardByGroupKey(t *testing.T) {
 		boardItem(t, "W-0001", "title", "Parent epic", "status", "active", "type", "epic"),
 		boardItem(t, "W-0002", "title", "child", "status", "ready", "parent", "W-0001"),
 	)
-	if !strings.Contains(out, "<h2>Parent epic (1)</h2>") || !strings.Contains(out, `<p class="mission">W-0001`) {
+	if !strings.Contains(out, "<h2>Parent epic (1)</h2>") || !strings.Contains(out, `<p class="mission" id="W-0001">`) {
 		t.Errorf("card whose id is the group key should head that group:\n%s", out)
 	}
 	if strings.Contains(out, "No parent") {
@@ -223,4 +223,13 @@ func between(t *testing.T, s, from, to string) string {
 		t.Fatalf("missing %q after %q", to, from)
 	}
 	return s[i : i+j+len(to)]
+}
+
+func TestBoardShortNameLeadsWithIDAnchor(t *testing.T) {
+	cfg := Config{Board: Board{Columns: []string{"id", "title"}}}
+	out := render(cfg, boardItem(t, "W-0007", "status", "active", "title", "long title", "short", "看板·造数"))
+	want := `<td class="name" id="W-0007"><b>看板·造数</b> <a class="id" href="#W-0007">W-0007</a></td>`
+	if !strings.Contains(out, want) {
+		t.Fatalf("missing %s in\n%s", want, out)
+	}
 }

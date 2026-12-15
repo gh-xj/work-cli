@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -27,6 +28,9 @@ type Field struct {
 	Labels   map[string]string `yaml:"labels,omitempty"` // display names of enum values
 	Label    string            `yaml:"label,omitempty"`  // display name of the field
 	Required bool              `yaml:"required,omitempty"`
+	Max      int               `yaml:"max,omitempty"`     // most characters (runes) a line value may have
+	Pattern  string            `yaml:"pattern,omitempty"` // regular expression a non-empty value must match
+	Fixed    bool              `yaml:"fixed,omitempty"`   // once set, changing or removing it needs --force
 }
 
 // Rule says: an item matching When must also match Require.
@@ -75,6 +79,7 @@ func IsOpen(status string) bool {
 // coreFields are the keys every store understands.
 var coreFields = map[string]Field{
 	"title":       {Type: TypeLine, Required: true},
+	"short":       {Type: TypeLine}, // a few-word name shown before the id; a store may require it
 	"description": {Type: TypeText},
 	"status":      {Type: TypeEnum, Values: Statuses, Required: true},
 	"priority":    {Type: TypeLine},
@@ -133,6 +138,11 @@ func (c Config) validate() error {
 		}
 		if core, ok := coreFields[name]; ok && f.Type != "" && f.Type != core.Type && !(name == "status" && f.Type == TypeEnum) {
 			return fmt.Errorf("config.yaml: field %s is a core %s field", name, core.Type)
+		}
+		if f.Pattern != "" {
+			if _, err := regexp.Compile(f.Pattern); err != nil {
+				return fmt.Errorf("config.yaml: field %s pattern: %w", name, err)
+			}
 		}
 		switch f.Type {
 		case TypeLine, TypeText, TypeList, TypeRef, TypeTime:

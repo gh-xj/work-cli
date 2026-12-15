@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -164,6 +165,14 @@ func Validate(it *Item, cfg Config, exists func(id string) bool) []error {
 			}
 			if f.Required && strings.TrimSpace(v) == "" {
 				bad("%s is required", key)
+			}
+			if f.Max > 0 && utf8.RuneCountInString(v) > f.Max {
+				bad("%s %q is longer than %d characters", key, v, f.Max)
+			}
+			if f.Pattern != "" && v != "" {
+				if re, err := regexp.Compile(f.Pattern); err == nil && !re.MatchString(v) {
+					bad("%s %q does not match %s", key, v, f.Pattern)
+				}
 			}
 			if f.Type == TypeRef && exists != nil && v != "" && !exists(v) {
 				bad("%s %s does not exist", key, v)

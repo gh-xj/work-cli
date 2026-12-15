@@ -24,7 +24,11 @@ func Brief(s *Store, id string) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s %s\n\n", it.ID, it.Get("title"))
+	if sh := it.Get("short"); sh != "" {
+		fmt.Fprintf(&b, "# %s (%s) %s\n\n", sh, it.ID, it.Get("title"))
+	} else {
+		fmt.Fprintf(&b, "# %s %s\n\n", it.ID, it.Get("title"))
+	}
 	fmt.Fprintf(&b, "Status: %s", cfg.StatusLabel(it.Status()))
 	if c := it.Get("claimant"); c != "" {
 		fmt.Fprintf(&b, " · claimant: %s", c)

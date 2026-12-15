@@ -109,10 +109,15 @@ updated_at: 2026-12-14T19:20:00Z
 updated_by: alice
 ```
 
-Core fields: `title` (required), `description`, `status`, `priority`,
+Core fields: `title` (required), `short`, `description`, `status`, `priority`,
 `area`, `type`, `labels`, `parent` (id of an existing item), `claimant`,
 `claim_until`, `next`, `blocked_on`, `ask`, `ask_options`, `result`,
 `links`.
+
+`short` is a name of a few words. When an item has one, `ls`, `new`/`set`
+output, `brief` and the board lead with it and show the id in small type;
+on the board every row is an anchor, so `board.html#W-0007` jumps to it. A
+store makes it mandatory and stable with a field declaration (below).
 
 Written by `work` only, refused by `set`: `schema_version`, `id`,
 `created_at`, `updated_at`, `updated_by`, `completed_at`, `blocked_since`,
@@ -142,6 +147,11 @@ fields:                     # extra keys `set` accepts
   gate:
     type: line
     label: Gate
+  short:                    # a core field; the declaration adds checks
+    required: true
+    max: 9                  # characters, counted as runes
+    pattern: '^[^·]+·[^·]+$' # "object·action"
+    fixed: true             # changing it later needs --force
 statuses:                   # display names only; the five statuses are fixed
   blocked: Waiting
 rules:                      # an item matching when must match require
