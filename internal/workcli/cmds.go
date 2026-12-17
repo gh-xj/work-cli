@@ -47,16 +47,20 @@ func (c *NewCmd) Run(g *CLI) error {
 }
 
 type SetCmd struct {
-	Batch  bool     `help:"read JSONL operations from stdin, one {\"id\": ...} object per line"`
-	ID     string   `arg:"" optional:"" help:"item id"`
-	Assign []string `arg:"" optional:"" help:"key=value (empty value removes), list=a,b, list+=v, list-=v"`
-	Force  bool     `help:"write even if someone else holds an unexpired claim"`
+	Batch   bool     `help:"read JSONL operations from stdin, one {\"id\": ...} object per line"`
+	ID      string   `arg:"" optional:"" help:"item id"`
+	Assign  []string `arg:"" optional:"" help:"key=value (empty value removes), list=a,b, list+=v, list-=v"`
+	Force   bool     `help:"write even if someone else holds an unexpired claim"`
+	IfMatch *int     `name:"if-match" help:"fail unless the item is still at this rev (the rev field; 0 for a file without one), to avoid overwriting a concurrent change"`
 }
 
 func (c *SetCmd) Run(g *CLI) error {
 	if c.Batch {
 		if c.ID != "" || len(c.Assign) > 0 {
 			return appctx.NewExitError(appctx.ExitUsage, "set --batch reads operations from stdin; do not pass an id or assignments")
+		}
+		if c.IfMatch != nil {
+			return appctx.NewExitError(appctx.ExitUsage, `set --batch takes "if_match" per line, not --if-match`)
 		}
 		return g.batchSet(c.Force)
 	}
@@ -65,6 +69,7 @@ func (c *SetCmd) Run(g *CLI) error {
 	}
 	w := g.write(c.Assign)
 	w.Force = c.Force
+	w.IfMatch = c.IfMatch
 	st, id, err := g.target(c.ID)
 	if err != nil {
 		return err

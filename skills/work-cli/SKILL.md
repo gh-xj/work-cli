@@ -103,6 +103,13 @@ Built-in fields include `priority`, `parent`, `evidence` (list) and
 `next_run` (time). `work done <id> "result" --evidence <url-or-commit>`
 (repeatable) appends to `evidence`.
 
+### Avoiding lost updates
+
+Each item has a managed `rev` that every write increments. When you read
+an item, change it later, and others may write meanwhile, pass the rev you
+read: `work set W-0001 next=x --if-match 4` fails (exit 1, nothing written)
+if the item moved on. In `set --batch` use `"if_match": 4` on the line.
+
 ### Batch: many items at once
 
 ```sh

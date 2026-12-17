@@ -27,6 +27,7 @@ var (
 	ErrNotFound       = errors.New("work item not found")
 	ErrStoreLocked    = errors.New("work store is locked")
 	ErrClaimed        = errors.New("work item is claimed by someone else")
+	ErrRevMismatch    = errors.New("work item changed since it was read")
 )
 
 var idPattern = regexp.MustCompile(`^W-(\d{4,})$`)
@@ -49,6 +50,7 @@ const defaultConfig = `version: 1
 
 const defaultGitignore = `.lock
 .*.tmp
+.W-*.id
 board.html
 `
 
@@ -123,6 +125,13 @@ type Item struct {
 	ID   string
 	Path string
 	Doc  *Doc
+}
+
+// Rev is how many times work has written the item: every write adds one.
+// A file from before v0.6 has no rev and reads as 0.
+func Rev(it *Item) int {
+	n, _ := strconv.Atoi(it.Doc.Get("rev"))
+	return n
 }
 
 // Get returns the scalar value of key.
@@ -203,7 +212,8 @@ func (s *Store) Get(id string) (*Item, error) {
 	return it, nil
 }
 
-// nextID is one more than the highest id in items/.
+// nextID is one more than the highest id in items/, counting ids that are
+// reserved by a placeholder (see allocID) but not written yet.
 func (s *Store) nextID() (string, error) {
 	entries, err := os.ReadDir(s.itemsDir())
 	if err != nil {
@@ -211,7 +221,8 @@ func (s *Store) nextID() (string, error) {
 	}
 	max := 0
 	for _, e := range entries {
-		m := idPattern.FindStringSubmatch(strings.TrimSuffix(e.Name(), ".yaml"))
+		name := strings.TrimSuffix(strings.TrimSuffix(e.Name(), ".yaml"), ".id")
+		m := idPattern.FindStringSubmatch(strings.TrimPrefix(name, "."))
 		if m == nil {
 			continue
 		}
@@ -222,6 +233,31 @@ func (s *Store) nextID() (string, error) {
 	return fmt.Sprintf("W-%04d", max+1), nil
 }
 
+// allocID reserves the next free id by creating its placeholder file
+// items/.W-NNNN.id with O_EXCL. The kernel makes that create atomic, so two
+// writers racing for an id (even ones that do not share the flock, such as
+// two machines on one synced folder that see the same listing) can never
+// both win it: the loser sees EEXIST and takes the next number. The caller
+// writes the item and then calls release, or releases to give the id up.
+func (s *Store) allocID() (id string, release func(), err error) {
+	for {
+		id, err = s.nextID()
+		if err != nil {
+			return "", nil, err
+		}
+		path := filepath.Join(s.itemsDir(), "."+id+".id")
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			continue // lost the race: nextID now sees the winner's placeholder
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		f.Close()
+		return id, func() { os.Remove(path) }, nil
+	}
+}
+
 // Write is how callers describe a change: assignments plus who made it.
 type Write struct {
 	Assign []string // key=value, key+=value, key-=value
@@ -229,6 +265,7 @@ type Write struct {
 	Force  bool     // write even when someone else holds an unexpired claim
 
 	Evidence []string // Done: entries added to the evidence list
+	IfMatch  *int     // Update: fail unless the item is still at this rev
 }
 
 // Create adds an item and returns it.
@@ -239,10 +276,11 @@ func (s *Store) Create(title string, w Write) (*Item, error) {
 	}
 	var out *Item
 	err = s.locked(func() error {
-		id, err := s.nextID()
+		id, release, err := s.allocID()
 		if err != nil {
 			return err
 		}
+		defer release()
 		now := s.stamp()
 		doc := NewDoc()
 		doc.SetInt("schema_version", SchemaVersion)
@@ -280,6 +318,9 @@ func (s *Store) Update(id string, w Write, fn func(it *Item, cfg Config, now str
 			return err
 		}
 		now := s.stamp()
+		if w.IfMatch != nil && Rev(it) != *w.IfMatch {
+			return fmt.Errorf("%w: %s is at rev %d, not %d: read it again and retry", ErrRevMismatch, it.ID, Rev(it), *w.IfMatch)
+		}
 		if !w.Force {
 			if err := claimConflict(it, w.Actor, s.now()); err != nil {
 				return err
@@ -342,6 +383,7 @@ func (s *Store) finish(it *Item, cfg Config, w Write, now string) error {
 		it.Doc.Delete("pre_claim_status")
 	}
 	it.Doc.SetStamp("updated_at", now)
+	it.Doc.SetInt("rev", Rev(it)+1)
 	if w.Actor != "" {
 		it.Doc.Set("updated_by", w.Actor)
 	}

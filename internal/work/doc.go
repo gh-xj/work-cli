@@ -264,7 +264,7 @@ func (d *Doc) Delete(key string) {
 var keyOrder = []string{
 	"schema_version", "id", "short", "title", "type", "kind", "epic", "parent", "status", "priority", "area",
 	"claimant", "claim_until", "pre_claim_status", "next", "gate", "eta", "blocked_on", "blocked_since", "ask", "ask_options",
-	"result", "links", "labels", "description", "answers",
+	"result", "links", "labels", "description", "answers", "rev",
 	"created_at", "updated_at", "updated_by", "completed_at",
 }
 
