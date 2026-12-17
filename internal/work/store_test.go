@@ -97,13 +97,13 @@ func TestParentMustExist(t *testing.T) {
 func TestClaimBlocksOthersUntilExpiry(t *testing.T) {
 	s := newStore(t, "")
 	it := mustCreate(t, s, "x")
-	if _, err := s.Claim(it.ID, "alice", time.Hour, Write{}); err != nil {
+	if _, _, err := s.Claim(it.ID, "alice", time.Hour, Write{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Done(it.ID, "", Write{Actor: "bob"}); !errors.Is(err, ErrClaimed) {
 		t.Fatalf("bob done: %v", err)
 	}
-	if _, err := s.Claim(it.ID, "bob", 0, Write{}); !errors.Is(err, ErrClaimed) {
+	if _, _, err := s.Claim(it.ID, "bob", 0, Write{}); !errors.Is(err, ErrClaimed) {
 		t.Fatalf("bob claim: %v", err)
 	}
 	if _, err := s.Release(it.ID, Write{Actor: "bob"}); !errors.Is(err, ErrClaimed) {
@@ -114,7 +114,7 @@ func TestClaimBlocksOthersUntilExpiry(t *testing.T) {
 	}
 	later := s.now().Add(2 * time.Hour)
 	s.SetClock(func() time.Time { return later })
-	if _, err := s.Claim(it.ID, "bob", 0, Write{}); err != nil {
+	if _, renewed, err := s.Claim(it.ID, "bob", 0, Write{}); err != nil || renewed {
 		t.Fatalf("expired claim still blocks: %v", err)
 	}
 	got, _ := s.Get(it.ID)
@@ -305,5 +305,134 @@ fields:
 	}
 	if _, err := s.Update(it.ID, Write{Actor: "a", Force: true, Assign: []string{"short=看板·别名"}}, nil); err != nil {
 		t.Fatalf("--force should change it: %v", err)
+	}
+}
+
+func TestClaimReleaseRestoresPreClaimStatus(t *testing.T) {
+	s := newStore(t, "")
+
+	// ready -> claim -> active, release -> ready again. Renewing the claim
+	// must not overwrite the remembered ready.
+	it := mustCreate(t, s, "from ready")
+	got, renewed, err := s.Claim(it.ID, "alice", 4*time.Hour, Write{})
+	if err != nil || renewed {
+		t.Fatalf("claim: renewed=%v err=%v", renewed, err)
+	}
+	if got.Status() != "active" || got.Get("pre_claim_status") != "ready" {
+		t.Fatalf("after claim: status=%q pre_claim_status=%q", got.Status(), got.Get("pre_claim_status"))
+	}
+	if _, renewed, err := s.Claim(it.ID, "alice", 4*time.Hour, Write{}); err != nil || !renewed {
+		t.Fatalf("re-claim by holder: renewed=%v err=%v", renewed, err)
+	}
+	got, err = s.Release(it.ID, Write{Actor: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status() != "ready" {
+		t.Fatalf("release left status %q, want ready", got.Status())
+	}
+	for _, k := range []string{"claimant", "claim_until", "pre_claim_status"} {
+		if got.Doc.Has(k) {
+			t.Fatalf("release left %s=%q", k, got.Get(k))
+		}
+	}
+
+	// An item already active (or blocked) before the claim keeps that
+	// status through claim and release; nothing is remembered.
+	for _, status := range []string{"active", "blocked"} {
+		it := mustCreate(t, s, "from "+status, "status="+status)
+		got, _, err := s.Claim(it.ID, "alice", time.Hour, Write{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status() != status || got.Doc.Has("pre_claim_status") {
+			t.Fatalf("claim from %s: status=%q pre_claim_status=%q", status, got.Status(), got.Get("pre_claim_status"))
+		}
+		got, err = s.Release(it.ID, Write{Actor: "alice"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status() != status {
+			t.Fatalf("release of %s item left status %q", status, got.Status())
+		}
+	}
+
+	// Status that moved on while claimed is not rewound by release:
+	// blocked on an ask stays blocked, done stays done.
+	it = mustCreate(t, s, "blocked while claimed")
+	if _, _, err := s.Claim(it.ID, "alice", time.Hour, Write{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Ask(it.ID, "owner", "go?", nil, Write{Actor: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.Release(it.ID, Write{Actor: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status() != "blocked" || got.Doc.Has("pre_claim_status") {
+		t.Fatalf("release while blocked: status=%q pre_claim_status=%q", got.Status(), got.Get("pre_claim_status"))
+	}
+
+	it = mustCreate(t, s, "done while claimed")
+	if _, _, err := s.Claim(it.ID, "alice", time.Hour, Write{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Done(it.ID, "shipped", Write{Actor: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.Release(it.ID, Write{Actor: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status() != "done" {
+		t.Fatalf("release of done item left status %q", got.Status())
+	}
+
+	// Taking over an expired claim keeps the original pre-claim status, so
+	// the new holder's release still returns the item to ready. Re-claiming
+	// your own expired claim is not a renewal.
+	it = mustCreate(t, s, "expired takeover")
+	if _, _, err := s.Claim(it.ID, "alice", time.Hour, Write{}); err != nil {
+		t.Fatal(err)
+	}
+	later := s.now().Add(2 * time.Hour)
+	s.SetClock(func() time.Time { return later })
+	if _, renewed, err := s.Claim(it.ID, "bob", time.Hour, Write{}); err != nil || renewed {
+		t.Fatalf("takeover: renewed=%v err=%v", renewed, err)
+	}
+	got, err = s.Release(it.ID, Write{Actor: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status() != "ready" {
+		t.Fatalf("release after takeover left status %q, want ready", got.Status())
+	}
+
+	it = mustCreate(t, s, "own expired claim")
+	if _, _, err := s.Claim(it.ID, "alice", time.Hour, Write{}); err != nil {
+		t.Fatal(err)
+	}
+	later = s.now().Add(2 * time.Hour)
+	s.SetClock(func() time.Time { return later })
+	if _, renewed, err := s.Claim(it.ID, "alice", time.Hour, Write{}); err != nil || renewed {
+		t.Fatalf("re-claim after own expiry: renewed=%v err=%v", renewed, err)
+	}
+
+	// Clearing the claimant by hand clears the claim bookkeeping with it,
+	// and pre_claim_status itself is managed: set refuses it.
+	it = mustCreate(t, s, "cleared by hand")
+	if _, _, err := s.Claim(it.ID, "alice", time.Hour, Write{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(it.ID, Write{Actor: "alice", Assign: []string{"pre_claim_status=blocked"}}, nil); err == nil {
+		t.Fatal("set pre_claim_status accepted")
+	}
+	got, err = s.Update(it.ID, Write{Actor: "alice", Assign: []string{"claimant="}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Doc.Has("claim_until") || got.Doc.Has("pre_claim_status") {
+		t.Fatalf("claimant= left claim_until=%q pre_claim_status=%q", got.Get("claim_until"), got.Get("pre_claim_status"))
 	}
 }

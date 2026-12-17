@@ -38,8 +38,8 @@ type CLI struct {
 	New     NewCmd     `cmd:"" help:"create a work item: work new \"<title>\" [key=value ...]"`
 	Set     SetCmd     `cmd:"" help:"change fields: work set <id> key=value key+=v key-=v ..."`
 	Done    DoneCmd    `cmd:"" help:"mark an item done with a one-line result"`
-	Claim   ClaimCmd   `cmd:"" help:"become an item's claimant (fails while someone else holds it)"`
-	Release ReleaseCmd `cmd:"" help:"give up a claim"`
+	Claim   ClaimCmd   `cmd:"" help:"become an item's claimant for 4h by default (fails while someone else holds it)"`
+	Release ReleaseCmd `cmd:"" help:"give up a claim, restoring the pre-claim status"`
 	Ask     AskCmd     `cmd:"" help:"park an item on a question for someone (default: owner)"`
 	Answer  AnswerCmd  `cmd:"" help:"answer an item's open question and unblock it"`
 	Ls      LsCmd      `cmd:"" help:"list items, open ones by default"`

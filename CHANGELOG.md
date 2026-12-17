@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `work claim` now expires after 4h by default instead of never; pass
+  `--for 0` for a claim with no expiry, or `--for <duration>` as before.
+- Claiming an item you already hold warns on stderr and renews the expiry.
+- `work release` restores the status the item had before it was claimed: a
+  `ready` item claimed into `active` goes back to `ready`. The pre-claim
+  status is recorded in the managed `pre_claim_status` key; an item whose
+  status moved on while claimed (blocked, done, cancelled) keeps it.
+
 ## v0.4.0 — 2026-12-15 (breaking)
 
 Store rewrite: lossless writes, declared fields, claims on the item.

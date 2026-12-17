@@ -28,19 +28,21 @@ skill covers how an agent should operate it.
 ```sh
 work ls                          # open items; -w 'key=a|b' to filter, -a for all
 work new "title" epic=api        # prints the new id
-work claim W-0007 --for 4h       # you become claimant; ready -> active
+work claim W-0007                # you become claimant for 4h; ready -> active
 work set W-0007 next="..." link+=https://... label+=x
 work ask W-0007 "Ship it?" --options "ship|wait"   # blocks on owner
 work answer W-0007 1             # records the answer, back to active
 work done W-0007 "one-line result"
-work release W-0007              # drop a claim without finishing
+work release W-0007              # drop a claim without finishing; back to pre-claim status
 work brief W-0007                # hand-off summary for another agent
 work check                       # exit 1 on any invalid file
 work board                       # static HTML
 ```
 
 - A claim held by someone else refuses your write; do not use `--force`
-  unless the claimant is gone and the owner agreed.
+  unless the claimant is gone and the owner agreed. Claims expire after
+  4h by default (`--for 2d` for longer, `--for 0` for no expiry);
+  claiming an item you already hold warns and renews the expiry.
 - `done` refuses a cancelled item. Reopen it with `set status=active`.
 - Filters: `key=a|b`, `key=` (empty), `key!=a`, `key~text`.
 
@@ -50,7 +52,7 @@ work board                       # static HTML
 | --- | --- |
 | `work inbox add "x"` | `work new "x"` |
 | `work triage accept IN-1` | gone; items start `ready` |
-| lease claim / renew | `work claim [--for 4h]`, claim lives on the item |
+| lease claim / renew | `work claim` (4h by default), claim lives on the item |
 | `--type`, `show --policy`, scaffolds | gone; declare `fields:` and `rules:` in `config.yaml` |
 | `version --check` | gone (no network) |
 

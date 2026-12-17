@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/gh-xj/work-cli/internal/appctx"
 	"github.com/gh-xj/work-cli/internal/work"
@@ -71,24 +70,27 @@ func (c *DoneCmd) Run(g *CLI) error {
 
 type ClaimCmd struct {
 	ID    string `arg:"" help:"item id"`
-	For   string `help:"claim expires after this long (e.g. 4h, 2d); default never"`
+	For   string `default:"4h" help:"claim expires after this long (e.g. 4h, 2d); --for 0 never expires"`
 	Force bool   `help:"take the claim even if someone else holds it"`
 }
 
 func (c *ClaimCmd) Run(g *CLI) error {
-	var ttl time.Duration
-	if c.For != "" {
-		d, err := work.ParseDuration(c.For)
-		if err != nil || d <= 0 {
-			return fmt.Errorf("--for %q: use a duration like 4h or 2d", c.For)
-		}
-		ttl = d
+	ttl, err := work.ParseDuration(c.For)
+	if err != nil || ttl < 0 {
+		return fmt.Errorf("--for %q: use a duration like 4h or 2d, or 0 for no expiry", c.For)
 	}
 	w := g.write(nil)
 	w.Force = c.Force
-	it, err := g.store().Claim(c.ID, g.Actor, ttl, w)
+	it, renewed, err := g.store().Claim(c.ID, g.Actor, ttl, w)
 	if err != nil {
 		return err
+	}
+	if renewed {
+		if until := it.Get("claim_until"); until != "" {
+			fmt.Fprintf(g.stderr(), "warning: %s already holds %s; claim renewed until %s\n", g.Actor, c.ID, until)
+		} else {
+			fmt.Fprintf(g.stderr(), "warning: %s already holds %s; claim renewed with no expiry\n", g.Actor, c.ID)
+		}
 	}
 	return g.printItem(it, "")
 }

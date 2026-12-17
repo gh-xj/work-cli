@@ -337,6 +337,7 @@ func (s *Store) finish(it *Item, cfg Config, w Write, now string) error {
 	if it.Doc.Get("claimant") == "" {
 		it.Doc.Delete("claimant")
 		it.Doc.Delete("claim_until")
+		it.Doc.Delete("pre_claim_status")
 	}
 	it.Doc.SetStamp("updated_at", now)
 	if w.Actor != "" {
@@ -360,18 +361,27 @@ func (s *Store) save(it *Item) error {
 	return writeAtomic(it.Path, data)
 }
 
+// claimLive reports whether the item's claim is still in force. A claim
+// without claim_until never expires; an unparseable claim_until counts as
+// live, so a hand-edited file fails safe.
+func claimLive(it *Item, now time.Time) bool {
+	if it.Doc.Get("claimant") == "" {
+		return false
+	}
+	until := it.Doc.Get("claim_until")
+	if until == "" {
+		return true
+	}
+	t, err := time.Parse(time.RFC3339, until)
+	return err != nil || now.Before(t)
+}
+
 // claimConflict refuses a write by someone other than the holder of an
-// unexpired claim. A claim without claim_until never expires.
+// unexpired claim.
 func claimConflict(it *Item, actor string, now time.Time) error {
 	holder := it.Doc.Get("claimant")
-	if holder == "" || actor == "" || holder == actor {
+	if holder == "" || actor == "" || holder == actor || !claimLive(it, now) {
 		return nil
-	}
-	if until := it.Doc.Get("claim_until"); until != "" {
-		t, err := time.Parse(time.RFC3339, until)
-		if err == nil && !now.Before(t) {
-			return nil
-		}
 	}
 	return fmt.Errorf("%w: %s holds %s (use --force to override)", ErrClaimed, holder, it.ID)
 }
