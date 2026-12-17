@@ -40,7 +40,13 @@ type Rule struct {
 	When    []string `yaml:"when"`
 	Require []string `yaml:"require"`
 	Message string   `yaml:"message,omitempty"`
+	// Severity is error (the default: a write that breaks the rule fails and
+	// check reports an error) or warn (check reports a warning; writes pass).
+	Severity string `yaml:"severity,omitempty"`
 }
+
+// Warn reports whether the rule only warns.
+func (r Rule) Warn() bool { return r.Severity == "warn" }
 
 // Stage is one entry of board.stages: an item whose fields satisfy every
 // When filter is in stage Name. No When matches everything.
@@ -203,6 +209,9 @@ func (c Config) validate() error {
 		return err
 	}
 	for i, r := range c.Rules {
+		if r.Severity != "" && r.Severity != "warn" && r.Severity != "error" {
+			return fmt.Errorf("config.yaml: rules[%d]: severity %q must be warn or error", i, r.Severity)
+		}
 		if _, err := ParseFilters(append(append([]string{}, r.When...), r.Require...)); err != nil {
 			return fmt.Errorf("config.yaml: rules[%d]: %w", i, err)
 		}

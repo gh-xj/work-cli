@@ -210,17 +210,41 @@ func Validate(it *Item, cfg Config, exists func(id string) bool) []error {
 		}
 	}
 	for _, r := range cfg.Rules {
-		when, _ := ParseFilters(r.When)
-		req, _ := ParseFilters(r.Require)
-		if MatchAll(it, when) && !MatchAll(it, req) {
-			msg := r.Message
-			if msg == "" {
-				msg = fmt.Sprintf("when %s, needs %s", strings.Join(r.When, " "), strings.Join(r.Require, " "))
-			}
+		if r.Warn() {
+			continue
+		}
+		if msg, hit := r.violation(it); hit {
 			bad("%s", msg)
 		}
 	}
 	return errs
+}
+
+// RuleWarnings returns the violations of rules marked severity: warn. They
+// never block a write; `work check` reports them as warnings.
+func RuleWarnings(it *Item, cfg Config) []error {
+	var out []error
+	for _, r := range cfg.Rules {
+		if !r.Warn() {
+			continue
+		}
+		if msg, hit := r.violation(it); hit {
+			out = append(out, fmt.Errorf("%s: %s", it.ID, msg))
+		}
+	}
+	return out
+}
+
+func (r Rule) violation(it *Item) (string, bool) {
+	when, _ := ParseFilters(r.When)
+	req, _ := ParseFilters(r.Require)
+	if !MatchAll(it, when) || MatchAll(it, req) {
+		return "", false
+	}
+	if r.Message != "" {
+		return r.Message, true
+	}
+	return fmt.Sprintf("when %s, needs %s", strings.Join(r.When, " "), strings.Join(r.Require, " ")), true
 }
 
 func requiredKeys(cfg Config) []string {
