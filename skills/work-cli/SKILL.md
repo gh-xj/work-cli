@@ -103,6 +103,15 @@ Built-in fields include `priority`, `parent`, `evidence` (list) and
 `next_run` (time). `work done <id> "result" --evidence <url-or-commit>`
 (repeatable) appends to `evidence`.
 
+### Statuses and due dates
+
+Statuses: `ready`, `active`, `blocked` (waiting for a person's answer, via
+`ask`), `waiting` (parked on something external), `watch` (kept in sight),
+`done`, `cancelled`. `deadline` is a built-in date field (YYYY-MM-DD).
+`work view due [--days N]` shows open items overdue or due within N days
+(default 7), earliest first; overdue rows are marked `(overdue)`.
+`work view waiting` and `work view watch` list the parked ones.
+
 ### History
 
 Every write appends a line to `.work/events.jsonl` (ts, actor, op, id,
@@ -198,8 +207,8 @@ work brief W-0001 --compact              # short hand-off: no raw file, parents 
   last; `--limit n` keeps the first n after sorting. `--cols` picks the
   printed columns. `--from` adds another store read-only (`path/to/.work`
   or `name=path`); its ids print as `name:W-NNNN`.
-- `work view [name] [--cols a,b] [--sort keys] [--limit n]` runs a named view from `config.yaml`;
-  `ready`, `active`, `blocked`, `done` and `all` are built in. Without a
+- `work view [name] [--cols a,b] [--sort keys] [--limit n] [--days n]` runs a named view from `config.yaml`;
+  `ready`, `active`, `blocked`, `waiting`, `watch`, `done`, `all` and `due` are built in. Without a
   name it lists the views.
 - `work show <id>` prints the file unchanged; with `--json`, every key.
 - `work brief <id> [--compact]` prints a Markdown hand-off: the item, its

@@ -137,3 +137,22 @@ func SortRows[T any](rows []T, keys []SortKey, value func(row T, key string) str
 		return false
 	})
 }
+
+// DueState says whether deadline falls within days of now (overdue items
+// included) and whether it is already past. A date (YYYY-MM-DD) is due on
+// that calendar day in now's zone, so it is overdue from the next day on;
+// a timestamp is overdue once it has passed. ok is false for a missing or
+// unreadable deadline.
+func DueState(deadline string, now time.Time, days int) (within, overdue, ok bool) {
+	y, m, d := now.Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	horizon := today.AddDate(0, 0, days+1) // exclusive: the end of day today+days
+	if t, err := time.Parse(dateLayout, deadline); err == nil {
+		day := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, now.Location())
+		return day.Before(horizon), day.Before(today), true
+	}
+	if t, err := time.Parse(time.RFC3339, deadline); err == nil {
+		return t.Before(horizon), t.Before(now), true
+	}
+	return false, false, false
+}

@@ -239,6 +239,9 @@ func (c *LsCmd) Run(g *CLI) error {
 type listOpts struct {
 	Sort  string
 	Limit int
+
+	Keep    func(*work.Item) bool // when set, only items it accepts are listed
+	Overdue func(*work.Item) bool // when set, flags overdue rows (due view)
 }
 
 type ViewCmd struct {
@@ -246,6 +249,7 @@ type ViewCmd struct {
 	Cols  string `help:"comma-separated columns"`
 	Sort  string `help:"order by keys, e.g. deadline,priority:desc (or --sort=-priority)"`
 	Limit int    `help:"show at most this many items (after sorting)"`
+	Days  *int   `help:"for the due view: include items whose deadline is within this many days (default 7); overdue ones always show"`
 }
 
 func (c *ViewCmd) Run(g *CLI) error {
@@ -260,6 +264,12 @@ func (c *ViewCmd) Run(g *CLI) error {
 		}
 		return nil
 	}
+	if c.Days != nil && !cfg.IsDueView(c.Name) {
+		return appctx.NewExitError(appctx.ExitUsage, "--days only applies to the due view")
+	}
+	if cfg.IsDueView(c.Name) {
+		return g.dueView(c)
+	}
 	filters, ok := cfg.View(c.Name)
 	if !ok {
 		return fmt.Errorf("view %q not found: one of %s", c.Name, strings.Join(cfg.ViewNames(), ", "))
@@ -272,6 +282,35 @@ func (c *ViewCmd) Run(g *CLI) error {
 		}
 	}
 	return g.list(filters, all, c.Cols, nil, listOpts{Sort: c.Sort, Limit: c.Limit})
+}
+
+// dueView lists open items whose deadline is overdue or within --days.
+func (g *CLI) dueView(c *ViewCmd) error {
+	days := 7
+	if c.Days != nil {
+		days = *c.Days
+	}
+	if days < 0 {
+		return appctx.NewExitError(appctx.ExitUsage, "--days must be 0 or more")
+	}
+	now := g.store().Now()
+	due := func(it *work.Item) bool {
+		within, _, ok := work.DueState(it.Get("deadline"), now, days)
+		return ok && within
+	}
+	overdue := func(it *work.Item) bool {
+		_, od, _ := work.DueState(it.Get("deadline"), now, days)
+		return od
+	}
+	cols := c.Cols
+	if cols == "" {
+		cols = "id,status,deadline,title"
+	}
+	sortBy := c.Sort
+	if sortBy == "" {
+		sortBy = "deadline"
+	}
+	return g.list(nil, false, cols, nil, listOpts{Sort: sortBy, Limit: c.Limit, Keep: due, Overdue: overdue})
 }
 
 type sourced struct {
@@ -296,6 +335,15 @@ func (g *CLI) list(where []string, all bool, cols string, from []string, opts li
 	var rows []sourced
 	for _, it := range work.Select(items, filters, !all) {
 		rows = append(rows, sourced{item: it})
+	}
+	if opts.Keep != nil {
+		kept := rows[:0]
+		for _, r := range rows {
+			if opts.Keep(r.item) {
+				kept = append(kept, r)
+			}
+		}
+		rows = kept
 	}
 	for _, spec := range from {
 		name, path := storeName(spec)
@@ -352,6 +400,9 @@ func (g *CLI) list(where []string, all bool, cols string, from []string, opts li
 		for _, r := range rows {
 			m := r.item.Map()
 			m["id"] = r.prefix + r.item.ID
+			if opts.Overdue != nil {
+				m["overdue"] = opts.Overdue(r.item)
+			}
 			out = append(out, project(m, keys))
 		}
 		if err := g.emit(map[string]any{"store": g.Store, "items": out}); err != nil {
@@ -374,6 +425,9 @@ func (g *CLI) list(where []string, all bool, cols string, from []string, opts li
 			}
 			if col == "claimant" && v != "-" && work.ClaimExpired(r.item, now) {
 				v += " (expired)"
+			}
+			if col == "deadline" && v != "-" && opts.Overdue != nil && opts.Overdue(r.item) {
+				v += " (overdue)"
 			}
 			cells[i] = strings.ReplaceAll(v, "\n", " ")
 		}

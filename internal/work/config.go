@@ -71,8 +71,10 @@ type Config struct {
 	Stores   map[string]string   `yaml:"stores,omitempty"` // other stores by name: links and ids may say name:W-NNNN
 }
 
-// Statuses are the five fixed work states.
-var Statuses = []string{"ready", "active", "blocked", "done", "cancelled"}
+// Statuses are the seven fixed work states. waiting (parked on something
+// outside, with no one to ask) and watch (kept in sight, nothing to do yet)
+// are open states like blocked; v0.5.0 had only the other five.
+var Statuses = []string{"ready", "active", "blocked", "waiting", "watch", "done", "cancelled"}
 
 // IsOpen reports whether status is neither done nor cancelled.
 func IsOpen(status string) bool {
@@ -98,6 +100,7 @@ var coreFields = map[string]Field{
 	"ask_options": {Type: TypeList},
 	"result":      {Type: TypeLine},
 	"links":       {Type: TypeList},
+	"deadline":    {Type: TypeDate}, // when it is due; `work view due` reads it
 	"evidence":    {Type: TypeList}, // what shows the work is done: URLs, commit ids, file paths
 	"next_run":    {Type: TypeTime}, // when a recurring or scheduled item should next be picked up
 }
@@ -105,7 +108,7 @@ var coreFields = map[string]Field{
 // softCore are core fields added after v0.5.0. A store that already
 // declared one of these keys with another type keeps that type, so older
 // stores still pass `check` unchanged.
-var softCore = map[string]bool{"evidence": true, "next_run": true}
+var softCore = map[string]bool{"evidence": true, "next_run": true, "deadline": true}
 
 // managedFields are written by the CLI only; `set` refuses them.
 var managedFields = map[string]bool{
@@ -116,11 +119,18 @@ var managedFields = map[string]bool{
 // listAliases lets `link+=x` and `label+=x` stand for links and labels.
 var listAliases = map[string]string{"link": "links", "label": "labels"}
 
+// DueView is the built-in view of open items due soon or overdue. It is
+// computed from `deadline` and the clock, so it is not in BuiltinViews; a
+// view named due in config.yaml replaces it.
+const DueView = "due"
+
 // BuiltinViews are the views every store has; config.yaml may add more.
 var BuiltinViews = map[string][]string{
 	"ready":   {"status=ready"},
 	"active":  {"status=active"},
 	"blocked": {"status=blocked"},
+	"waiting": {"status=waiting"},
+	"watch":   {"status=watch"},
 	"done":    {"status=done"},
 	"all":     {},
 }
@@ -169,7 +179,7 @@ func (c Config) validate() error {
 		}
 	}
 	if f, ok := c.Fields["status"]; ok && len(f.Values) > 0 {
-		return errors.New("config.yaml: the five statuses are fixed; use statuses: for display names")
+		return errors.New("config.yaml: the seven statuses are fixed; use statuses: for display names")
 	}
 	if err := c.validateStores(); err != nil {
 		return err
@@ -235,6 +245,12 @@ func (c Config) View(name string) ([]string, bool) {
 	return v, ok
 }
 
+// IsDueView reports whether name runs the built-in due view.
+func (c Config) IsDueView(name string) bool {
+	_, custom := c.Views[name]
+	return name == DueView && !custom
+}
+
 // ViewNames lists built-in and configured views.
 func (c Config) ViewNames() []string {
 	seen := map[string]bool{}
@@ -244,6 +260,7 @@ func (c Config) ViewNames() []string {
 	for k := range c.Views {
 		seen[k] = true
 	}
+	seen[DueView] = true
 	out := make([]string, 0, len(seen))
 	for k := range seen {
 		out = append(out, k)

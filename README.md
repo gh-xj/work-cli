@@ -50,7 +50,7 @@ claims), `--json` (machine-readable output, every payload carries
 | `ask <id> "<question>" [--to who] [--options "A\|B"]` | status `blocked`, `blocked_on`, `ask`, `ask_options` |
 | `answer <id> <text or option number>` | append to `answers`, clear the ask, `blocked` becomes `active` |
 | `ls [-w filter]... [-a] [--cols a,b] [--from store]... [--sort keys] [--limit n]` | list open items (`-a` includes done and cancelled); `--sort deadline,priority:desc` (or `--sort=-deadline`) orders by value, empty last |
-| `view [name] [--sort keys] [--limit n]` | run a named view; without a name, list views |
+| `view [name] [--sort keys] [--limit n] [--days n]` | run a named view; without a name, list views. Built in: `ready`, `active`, `blocked`, `waiting`, `watch`, `done`, `all`, and `due` (below) |
 | `show <id>` | print the file as it is (`--json`: every key) |
 | `brief <id> [--compact]` | Markdown hand-off: the item, its parent chain, open children, links, the raw file; `--compact` drops the raw file and shrinks parents to one line |
 | `history <id> [--limit n]` | the logged changes of an item (`ts`, actor, op, summary) from `.work/events.jsonl` |
@@ -66,6 +66,20 @@ item in `ls`, `view`, `show` and write results; a key an item lacks is
 
 `set`, `done`, `claim` and `release` accept `--force` to write over someone
 else's unexpired claim.
+
+### Statuses and the due view
+
+Statuses are `ready`, `active`, `blocked`, `waiting`, `watch`, `done`,
+`cancelled`. `blocked` is parked on a question for someone (`ask`);
+`waiting` is parked on something outside with nobody to ask; `watch` is
+kept in sight with nothing to do yet. All three are open (shown by `ls`).
+Stores that still run an older `work` reject the two new statuses.
+
+`deadline` is a core `date` field. `work view due [--days N]` lists open
+items whose `deadline` is overdue or within N days (default 7), earliest
+first, overdue ones marked `(overdue)` (`--json` adds `"overdue"`). A date
+is due on that calendar day, so it is overdue from the next day. A `due:`
+view in `config.yaml` replaces the built-in one.
 
 ### Event log
 
@@ -263,7 +277,7 @@ fields:                     # extra keys `set` accepts
     width: 17               # display columns: CJK counts 2, so 8 CJK characters plus the dot
     pattern: '^[^·]+·[^·]+$' # "object·action"
     fixed: true             # changing it later needs --force
-statuses:                   # display names only; the five statuses are fixed
+statuses:                   # display names only; the seven statuses are fixed
   blocked: Waiting
 rules:                      # an item matching when must match require
   - when: [blocked_on=owner]
