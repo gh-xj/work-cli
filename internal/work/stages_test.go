@@ -152,21 +152,85 @@ func TestScalarGroupByUnchanged(t *testing.T) {
 
 func TestStageConfigErrors(t *testing.T) {
 	cases := map[string]string{
-		"fields.stage":       "fields:\n  stage: {type: line}\nboard:\n  stages:\n    - {name: a, when: []}\n",
-		"stages[0] (a)":      "board:\n  stages:\n    - {name: a, when: [\"nonsense\"]}\n",
-		"duplicate":          "board:\n  stages:\n    - {name: a}\n    - {name: a}\n",
-		"group_by must be a": "board:\n  group_by: {x: y}\n",
+		"fields.stage":  "fields:\n  stage: {type: line}\nboard:\n  stages:\n    - {name: a, when: []}\n",
+		"stages[0] (a)": "board:\n  stages:\n    - {name: a, when: [\"nonsense\"]}\n",
+		"duplicate":     "board:\n  stages:\n    - {name: a}\n    - {name: a}\n",
 	}
 	for want, body := range cases {
-		p := filepath.Join(t.TempDir(), "config.yaml")
-		os.WriteFile(p, []byte("version: 2\n"+body), 0o644)
-		_, err := LoadConfig(p)
+		cfg := loadCfg(t, body) // loading never fails on stages
+		err := cfg.StageError()
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v", want, err)
 		}
 	}
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	os.WriteFile(p, []byte("version: 2\nboard:\n  group_by: {x: y}\n"), 0o644)
+	if _, err := LoadConfig(p); err == nil || !strings.Contains(err.Error(), "group_by must be a") {
+		t.Errorf("group_by err = %v", err)
+	}
 	// fields.stage alone is a plain field, fine.
-	loadCfg(t, "fields:\n  stage: {type: line}\nboard:\n  group_by: stage\n")
+	if err := loadCfg(t, "fields:\n  stage: {type: line}\nboard:\n  group_by: stage\n").StageError(); err != nil {
+		t.Error(err)
+	}
+}
+
+func doneItem(t *testing.T, id, status string) *Item {
+	return boardItem(t, id, "title", "t-"+id, "status", status, "completed_at", "2026-05-01T00:00:00Z")
+}
+
+func TestStagesGroupAllItemsAndSuppressDoneList(t *testing.T) {
+	cfg := loadCfg(t, "board:\n  group_by: stage\n  stages:\n    - {name: finished, when: [\"status=done|cancelled\"]}\n    - {name: going, when: [\"status=active\"]}\n")
+	items := []*Item{
+		boardItem(t, "W-0001", "title", "a", "status", "active"),
+		doneItem(t, "W-0002", "done"),
+		doneItem(t, "W-0003", "cancelled"),
+	}
+	out := string(RenderBoard(cfg, items, boardNow))
+	for _, want := range []string{"<h2>finished (2)</h2>", "<h2>going (1)</h2>", "W-0002", "W-0003"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Count(out, `id="W-0002"`) != 1 {
+		t.Errorf("W-0002 should render once:\n%s", out)
+	}
+	if strings.Contains(out, "Done (") || strings.Contains(out, "Done last") {
+		t.Errorf("done list must be suppressed:\n%s", out)
+	}
+}
+
+func TestStagesWithListGroupByAndOnly(t *testing.T) {
+	cfg := loadCfg(t, "board:\n  group_by: [mvp, epic]\n  only: [m1]\n  stages:\n    - {name: all, when: []}\n")
+	items := []*Item{
+		boardItem(t, "W-0001", "title", "a", "status", "active", "mvp", "m1"),
+		doneItem(t, "W-0002", "done"),
+		boardItem(t, "W-0003", "title", "c", "status", "ready", "epic", "other"),
+	}
+	items[1].Doc.Set("mvp", "m1")
+	out := string(RenderBoard(cfg, items, boardNow))
+	if !strings.Contains(out, "<h2>m1 (2)</h2>") || !strings.Contains(out, "W-0002") {
+		t.Errorf("done item must render in its group:\n%s", out)
+	}
+	if strings.Contains(out, "W-0003") || strings.Contains(out, "other") {
+		t.Errorf("only must exclude other groups:\n%s", out)
+	}
+	cfg.Board.Only = nil
+	out = string(RenderBoard(cfg, items, boardNow))
+	if !strings.Contains(out, "<h2>other (1)</h2>") {
+		t.Errorf("without only the other group renders:\n%s", out)
+	}
+}
+
+func TestStagesUnmatchedCountsDoneItems(t *testing.T) {
+	cfg := loadCfg(t, "board:\n  group_by: stage\n  stages:\n    - {name: going, when: [\"status=active\"]}\n")
+	items := []*Item{boardItem(t, "W-0001", "title", "a", "status", "active"), doneItem(t, "W-0002", "done")}
+	if n := cfg.UnmatchedCount(items); n != 1 {
+		t.Errorf("UnmatchedCount = %d, want 1", n)
+	}
+	out := string(RenderBoard(cfg, items, boardNow))
+	if !strings.Contains(out, "<h2>unmatched (1)</h2>") || !strings.Contains(out, "W-0002") {
+		t.Errorf("done item must land in unmatched:\n%s", out)
+	}
 }
 
 func TestRenderBoardBadStageDoesNotPanic(t *testing.T) {

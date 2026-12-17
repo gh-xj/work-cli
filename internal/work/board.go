@@ -133,8 +133,14 @@ func RenderBoard(cfg Config, items []*Item, now time.Time) []byte {
 	w.WriteString("</div>\n")
 
 	writeWaiting(&w, cfg, waitLabel, waiting, now)
-	writeGroups(&w, cfg, stages, open, cardFilter, columns, staleDays, now)
-	writeDone(&w, cfg, done, doneDays, now)
+	if len(stages) > 0 {
+		// Stages partition every item, so the groups carry done and
+		// cancelled too and the done list would only repeat them.
+		writeGroups(&w, cfg, stages, items, cardFilter, columns, staleDays, now)
+	} else {
+		writeGroups(&w, cfg, stages, open, cardFilter, columns, staleDays, now)
+		writeDone(&w, cfg, done, doneDays, now)
+	}
 
 	w.WriteString("</body></html>\n")
 	return []byte(w.String())
@@ -170,7 +176,7 @@ type boardGroup struct {
 	rows []*Item
 }
 
-func writeGroups(w *strings.Builder, cfg Config, stages []stageParsed, open []*Item, cardFilter []Filter, columns []string, staleDays int, now time.Time) {
+func writeGroups(w *strings.Builder, cfg Config, stages []stageParsed, pop []*Item, cardFilter []Filter, columns []string, staleDays int, now time.Time) {
 	fields := cfg.Board.groupFields()
 	groupBy := ""
 	if len(fields) > 0 {
@@ -206,8 +212,8 @@ func writeGroups(w *strings.Builder, cfg Config, stages []stageParsed, open []*I
 	var cards []*Item
 	isCard := map[*Item]bool{}
 	if groupBy != "" && len(cardFilter) > 0 {
-		for _, it := range open {
-			if MatchAll(it, cardFilter) {
+		for _, it := range pop {
+			if it.Open() && MatchAll(it, cardFilter) {
 				cards = append(cards, it)
 				isCard[it] = true
 			}
@@ -223,7 +229,7 @@ func writeGroups(w *strings.Builder, cfg Config, stages []stageParsed, open []*I
 		}
 		return g
 	}
-	for _, it := range open {
+	for _, it := range pop {
 		if !isCard[it] {
 			if len(only) > 0 && !only[keyOf(it)] {
 				continue

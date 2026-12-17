@@ -34,7 +34,11 @@ func (g *CLI) refreshBoardOf(st *work.Store) {
 	if err != nil || !cfg.Board.Auto {
 		return
 	}
-	items, _, err := st.Items()
+	err = cfg.StageError()
+	var items []*work.Item
+	if err == nil {
+		items, _, err = st.Items()
+	}
 	if err == nil {
 		err = os.WriteFile(boardPath(st, cfg), work.RenderBoard(cfg, items, st.Now()), 0o644)
 	}
@@ -47,6 +51,9 @@ func (c *BoardCmd) Run(g *CLI) error {
 	st := g.store()
 	cfg, err := st.Config()
 	if err != nil {
+		return err
+	}
+	if err := cfg.StageError(); err != nil {
 		return err
 	}
 	items, bad, err := st.Items()

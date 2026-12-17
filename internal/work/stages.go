@@ -12,7 +12,7 @@ import (
 // the board (and the two checks below) sees it.
 const StageKey = "stage"
 
-// UnmatchedStage is the bucket for an open item that matches no stage.
+// UnmatchedStage is the bucket for an item that matches no stage.
 const UnmatchedStage = "unmatched"
 
 // resolveGroupBy reads group_by, which is a field name or a list of them.
@@ -94,9 +94,11 @@ func stageOf(stages []stageParsed, it *Item) (string, bool) {
 	return UnmatchedStage, false
 }
 
-// validateStages rejects stages that cannot work: a bad filter, a name used
-// twice, or a stage field declared in fields: as well.
-func (c Config) validateStages() error {
+// StageError reports why board.stages cannot work: a stage field declared in
+// fields: as well, a bad filter, an empty or duplicate name. It is nil when no
+// stages are declared. Loading a config never fails on it; only `work check`
+// and `work board` do.
+func (c Config) StageError() error {
 	if len(c.Board.Stages) == 0 {
 		return nil
 	}
@@ -109,8 +111,8 @@ func (c Config) validateStages() error {
 	return nil
 }
 
-// UnmatchedCount is how many open items match no declared stage; 0 when no
-// stages are declared.
+// UnmatchedCount is how many items (any status) match no declared stage; 0
+// when no stages are declared.
 func (c Config) UnmatchedCount(items []*Item) int {
 	stages, err := parseStages(c.Board.Stages)
 	if err != nil || len(stages) == 0 {
@@ -118,10 +120,8 @@ func (c Config) UnmatchedCount(items []*Item) int {
 	}
 	n := 0
 	for _, it := range items {
-		if it.Open() {
-			if _, ok := stageOf(stages, it); !ok {
-				n++
-			}
+		if _, ok := stageOf(stages, it); !ok {
+			n++
 		}
 	}
 	return n

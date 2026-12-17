@@ -854,27 +854,36 @@ func TestBoardStagesAreDisplayOnly(t *testing.T) {
 		}
 	}
 	chk := mustRun(t, store, "check").stdout
-	if !strings.Contains(chk, "warning:") || !strings.Contains(chk, "1 open items match no stage") {
+	if !strings.Contains(chk, "warning:") || !strings.Contains(chk, "1 items match no stage") {
 		t.Errorf("check = %q", chk)
 	}
 }
 
-func TestStageConflictFailsCheckAndBoard(t *testing.T) {
+func TestStageConflictOnlyFailsCheckAndBoard(t *testing.T) {
 	store := newStore(t)
-	writeFile(t, filepath.Join(store, "config.yaml"), "version: 2\nfields:\n  stage: {type: line}\nboard:\n  stages:\n    - {name: a, when: []}\n")
+	writeFile(t, filepath.Join(store, "config.yaml"), "version: 2\nfields:\n  stage: {type: line}\nboard:\n  auto: true\n  stages:\n    - {name: a, when: []}\n")
+	mustRun(t, store, "new", "one")
+	out := mustRun(t, store, "--json", "ls").stdout
+	if strings.Contains(out, `"stage"`) {
+		t.Errorf("ls exposes stage: %s", out)
+	}
+	mustRun(t, store, "set", "W-0001", "status=active") // board.auto must not fail the write
 	for _, cmd := range []string{"check", "board"} {
 		r := mustFail(t, store, cmd)
-		if !strings.Contains(r.stderr, "fields.stage") || !strings.Contains(r.stderr, "board.stages") {
-			t.Errorf("%s error = %q", cmd, r.stderr)
+		if !strings.Contains(r.stderr+r.stdout, "fields.stage") || !strings.Contains(r.stderr+r.stdout, "board.stages") {
+			t.Errorf("%s error = %q %q", cmd, r.stdout, r.stderr)
 		}
 	}
 }
 
-func TestStageBadFilterNamedInError(t *testing.T) {
+func TestStageBadFilterOnlyFailsCheckAndBoard(t *testing.T) {
 	store := newStore(t)
 	writeFile(t, filepath.Join(store, "config.yaml"), "version: 2\nboard:\n  stages:\n    - {name: oops, when: [\"???\"]}\n")
-	r := mustFail(t, store, "board")
-	if !strings.Contains(r.stderr, "oops") || !strings.Contains(r.stderr, "???") {
-		t.Errorf("stderr = %q", r.stderr)
+	mustRun(t, store, "ls")
+	for _, cmd := range []string{"check", "board"} {
+		r := mustFail(t, store, cmd)
+		if !strings.Contains(r.stderr+r.stdout, "oops") {
+			t.Errorf("%s output = %q %q", cmd, r.stdout, r.stderr)
+		}
 	}
 }

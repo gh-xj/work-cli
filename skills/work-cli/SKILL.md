@@ -275,9 +275,13 @@ work migrate                 # bring an older store up to date
   `when` catches the rest) derives a display-only `stage` at render time. Use
   it as a `board.columns` entry or `group_by: stage` (sections in declaration
   order). It is never written to an item and `ls`, `view`, `show`, claims and
-  JSON never show it. Open items matching no stage render as `unmatched`
-  (last) and `work check` warns with the count. A `fields.stage` plus
-  `board.stages` is a `check` and board error. Rollback: remove the key.
+  JSON never show it. Declaring stages switches the group sections to ALL
+  items (open, done, cancelled) and replaces the bottom done list. Items
+  matching no stage (any status) render as `unmatched` (last) and `work check`
+  warns with the count. A `fields.stage` plus `board.stages`, or a bad stage
+  filter, fails only `work check` and `work board` (other commands still
+  work). Rollback: remove `board.stages` to restore the v0.7.0 layout
+  (open-only groups plus the done list).
 - `board.group_by` takes a field or a fallback list (`[mvp, epic]`: first
   non-empty value). `board.only: [keys]` renders just those groups in that
   order and wins over `board.first`.

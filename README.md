@@ -313,8 +313,9 @@ render is reported on stderr and does not fail the write.
 
 `board.stages` derives a display-only `stage` for the board. Stage is
 computed while the board renders and never written to an item. Only the
-board, `check` (the `fields.stage` conflict and the unmatched-items warning)
-and config validation see it; `ls`, `view`, `show`, claims and `--json`
+board and `check` (the `fields.stage` conflict, a bad stage filter, and the
+unmatched-items warning) see it; a stage config error never stops other
+commands from loading the store; `ls`, `view`, `show`, claims and `--json`
 output do not. A store with no `board.stages` renders as before, and removing
 the key is the whole rollback: no migration, no format change.
 
@@ -324,10 +325,21 @@ different stages.
 `board.stages` is an ordered list of `{name, when}`; `when` takes the filters
 of `ls -w`, and an empty or absent `when` matches everything left. The first
 stage an item matches wins. Quote a filter that YAML would misread (one
-holding `: `, `#`, or starting with `!`, `*`, `&`, `[`, `{`). An open item
+holding `: `, `#`, or starting with `!`, `*`, `&`, `[`, `{`). An item
 matching no stage shows as `unmatched`, last, and `work check` warns with the
-count; it is never dropped. Declaring a `stage` field under `fields:` as well
-fails `check` and the board.
+count; it is never dropped. Declaring a `stage` field under `fields:` as well,
+or a stage filter that does not parse, fails `check` and `work board` (naming
+both keys, or the stage); `ls`, `view`, `set` and the rest keep working, and
+`board.auto` reports `board not refreshed` without failing the write.
+
+**Declaring stages changes the layout.** With `board.stages` non-empty, the
+group sections hold all items (open, done and cancelled), whatever `group_by`
+is, and the bottom done list is dropped, since done items already sit in their
+groups (`only` may exclude some on purpose). `unmatched` and the `check`
+warning count all items that match no stage. Cards still head their group as
+open items. Without `board.stages` the board is exactly the v0.7.0 layout
+(open-only groups plus the done list), even with `only` or a list `group_by`;
+removing `board.stages` restores it.
 
 `stage` works in `board.columns` (shows the stage name) and in `group_by`.
 

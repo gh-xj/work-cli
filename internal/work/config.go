@@ -199,9 +199,6 @@ func (c Config) validate() error {
 	if f, ok := c.Fields["status"]; ok && len(f.Values) > 0 {
 		return errors.New("config.yaml: the seven statuses are fixed; use statuses: for display names")
 	}
-	if err := c.validateStages(); err != nil {
-		return err
-	}
 	if err := c.validateStores(); err != nil {
 		return err
 	}
