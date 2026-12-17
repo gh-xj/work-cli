@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `rules[].severity: warn|error` (default `error`). A `warn` rule is reported
+  by `work check` as a warning (exit 0) and never blocks `set`/`new`/`done`.
+  Adopt `when: [status=done] require: [evidence!=]` or "active needs a
+  claimant" on a store with old items without failing `check`.
+
 ## v0.8.0 — 2026-12-16
 
 ### Added

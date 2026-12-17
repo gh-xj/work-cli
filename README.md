@@ -285,6 +285,9 @@ rules:                      # an item matching when must match require
   - when: [blocked_on=owner]
     require: [ask!=]
     message: waiting on the owner needs an ask
+  - when: [status=done]     # severity: warn reports in `check`, never blocks a write
+    require: [evidence!=]
+    severity: warn
 views:                      # saved filters; ready/active/blocked/done/all are built in
   mine: [claimant=alice]
   api: [epic=api]

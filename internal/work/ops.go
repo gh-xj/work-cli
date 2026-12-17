@@ -224,6 +224,9 @@ func (s *Store) Check() ([]Problem, error) {
 		for _, e := range Validate(it, cfg, func(id string) bool { _, ok := ids[id]; return ok }) {
 			out = append(out, Problem{Path: it.Path, Message: e.Error()})
 		}
+		for _, e := range RuleWarnings(it, cfg) {
+			out = append(out, Problem{Path: it.Path, Message: e.Error(), Warning: true})
+		}
 		if own := it.Get("id"); own != "" {
 			if prev, ok := seen[own]; ok {
 				out = append(out, Problem{Path: it.Path, Message: fmt.Sprintf("id %s also used by %s", own, prev)})
