@@ -261,6 +261,7 @@ func (g *CLI) list(where []string, all bool, cols string, from []string) error {
 		}
 		return g.reportBad(bad)
 	}
+	now := st.Now()
 	for _, r := range rows {
 		cells := make([]string, len(columns))
 		for i, col := range columns {
@@ -272,6 +273,9 @@ func (g *CLI) list(where []string, all bool, cols string, from []string) error {
 			v := strings.Join(r.item.Doc.List(col), ",")
 			if v == "" {
 				v = "-"
+			}
+			if col == "claimant" && v != "-" && work.ClaimExpired(r.item, now) {
+				v += " (expired)"
 			}
 			cells[i] = strings.ReplaceAll(v, "\n", " ")
 		}

@@ -436,3 +436,84 @@ func TestClaimReleaseRestoresPreClaimStatus(t *testing.T) {
 		t.Fatalf("claimant= left claim_until=%q pre_claim_status=%q", got.Get("claim_until"), got.Get("pre_claim_status"))
 	}
 }
+
+// Forcing a takeover of a still-live claim does not touch pre_claim_status:
+// the item is already out of ready, so Claim leaves it alone, and the new
+// holder's release still returns it to what the first claim recorded.
+func TestForceTakeoverOfLiveClaimPreservesPreClaimStatus(t *testing.T) {
+	s := newStore(t, "")
+	it := mustCreate(t, s, "live takeover")
+	if _, _, err := s.Claim(it.ID, "alice", time.Hour, Write{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, renewed, err := s.Claim(it.ID, "bob", time.Hour, Write{Force: true}); err != nil || renewed {
+		t.Fatalf("forced takeover: renewed=%v err=%v", renewed, err)
+	}
+	got, err := s.Get(it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("claimant") != "bob" || got.Get("pre_claim_status") != "ready" || got.Status() != "active" {
+		t.Fatalf("after forced takeover: claimant=%q pre_claim_status=%q status=%q",
+			got.Get("claimant"), got.Get("pre_claim_status"), got.Status())
+	}
+	got, err = s.Release(it.ID, Write{Actor: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status() != "ready" {
+		t.Fatalf("release after forced takeover left status %q, want ready", got.Status())
+	}
+}
+
+// An expired claim that nobody releases or retakes is a state the design
+// leaves alone on purpose: status stays active (INV-7: claim/release are the
+// only paths that change it), claimant and claim_until stay on disk as the
+// record of who last held it, and ClaimExpired — not a new status — is how
+// a caller (ls, check) tells live from stale.
+func TestClaimExpiredWithNoReleaseOrTakeover(t *testing.T) {
+	s := newStore(t, "")
+	it := mustCreate(t, s, "abandoned")
+	if _, _, err := s.Claim(it.ID, "alice", time.Hour, Write{}); err != nil {
+		t.Fatal(err)
+	}
+	later := s.now().Add(2 * time.Hour)
+	s.SetClock(func() time.Time { return later })
+
+	got, err := s.Get(it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status() != "active" || got.Get("claimant") != "alice" {
+		t.Fatalf("expired claim changed on its own: status=%q claimant=%q", got.Status(), got.Get("claimant"))
+	}
+	if !ClaimExpired(got, s.Now()) {
+		t.Fatal("ClaimExpired false on a claim past claim_until")
+	}
+	if claimLive(got, s.Now()) {
+		t.Fatal("claimLive true on a claim past claim_until")
+	}
+
+	// It does not appear in the ready view (status is still active)...
+	cfg, err := s.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	readyFilter, _ := cfg.View("ready")
+	filters, err := ParseFilters(readyFilter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, _, err := s.Items()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sel := Select(items, filters, true); len(sel) != 0 {
+		t.Fatalf("expired-claim item showed up in the ready view: %v", sel)
+	}
+	// ...but a fresh, unexpired claim is always false.
+	fresh := mustCreate(t, s, "fresh")
+	if ClaimExpired(fresh, s.Now()) {
+		t.Fatal("ClaimExpired true on an unclaimed item")
+	}
+}

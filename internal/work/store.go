@@ -376,6 +376,16 @@ func claimLive(it *Item, now time.Time) bool {
 	return err != nil || now.Before(t)
 }
 
+// ClaimExpired reports whether it has a claimant whose claim_until has
+// passed. It never changes status: an expired claim still leaves the item
+// in whatever status Claim put it in (usually active), claimable by anyone
+// (see claimConflict), but otherwise unchanged until claimed, released or
+// --force taken over. Read-only displays (ls) use this to flag a claim that
+// looks live but is not, without inventing a new status (INV-7).
+func ClaimExpired(it *Item, now time.Time) bool {
+	return it.Doc.Get("claimant") != "" && !claimLive(it, now)
+}
+
 // claimConflict refuses a write by someone other than the holder of an
 // unexpired claim.
 func claimConflict(it *Item, actor string, now time.Time) error {

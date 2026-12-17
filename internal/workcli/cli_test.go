@@ -725,3 +725,46 @@ func TestClaimRenewalWarnsAndReleaseRestores(t *testing.T) {
 		t.Fatalf("release while blocked: %v", it)
 	}
 }
+
+// An expired claim leaves the item active (not silently returned to ready,
+// not silently hidden): it stays out of the ready view, but ls flags the
+// stale claimant instead of looking like a live one, and anyone can take it
+// over without --force.
+func TestExpiredClaimStaysVisibleInLs(t *testing.T) {
+	store := newStore(t)
+	mustRun(t, store, "new", "Stuck", "claimant=bob", "claim_until=2000-01-01T00:00:00Z")
+
+	if it := showItem(t, store, "W-0001"); it["status"] != "ready" {
+		t.Fatalf("new with claimant set: %v", it)
+	}
+	// Claim moves it to active with the expired claim recorded, same as a
+	// claim that later expired.
+	mustRun(t, store, "set", "W-0001", "status=active")
+
+	r := mustRun(t, store, "ls")
+	if !strings.Contains(r.stdout, "bob (expired)") {
+		t.Fatalf("ls does not flag the expired claim: %q", r.stdout)
+	}
+
+	// The ready view does not resurrect it...
+	r = mustRun(t, store, "view", "ready")
+	if strings.Contains(r.stdout, "W-0001") {
+		t.Fatalf("expired-claim item appeared in the ready view: %q", r.stdout)
+	}
+	// ...but it is not stuck: anyone can claim it without --force.
+	if r := mustRun(t, store, "--actor", "carol", "claim", "W-0001"); r.stderr != "" {
+		t.Fatalf("claim over expired claim warned: %q", r.stderr)
+	}
+	if it := showItem(t, store, "W-0001"); it["claimant"] != "carol" {
+		t.Fatalf("takeover: %v", it)
+	}
+
+	// ls --json is unchanged by the flag: it reports the raw claim_until for
+	// a caller to judge for itself.
+	store2 := newStore(t)
+	mustRun(t, store2, "new", "y", "claimant=bob", "claim_until=2000-01-01T00:00:00Z")
+	rj := mustRun(t, store2, "--json", "ls")
+	if strings.Contains(rj.stdout, "expired") {
+		t.Fatalf("ls --json should not add the display marker: %q", rj.stdout)
+	}
+}
