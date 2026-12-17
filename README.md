@@ -28,6 +28,7 @@ work ls -a -w status=done --cols id,result
 work view blocked                           # a named view
 work brief W-0001                           # item + parents + children, for a hand-off
 work check                                  # validate every file; exit 1 on errors
+work capabilities --json                    # command/flag surface of this binary
 work board                                  # static HTML page, .work/board.html
 ```
 
@@ -56,6 +57,7 @@ claims), `--json` (machine-readable output, every payload carries
 | `board [-o path\|-]` | render a static HTML board |
 | `migrate [--dry-run]` | bring a store written by an older version up to date |
 | `version` | build metadata |
+| `capabilities` | self-description: name, version, global flags, every command with its args and flags; `--json` for machine-readable output, no store needed |
 
 `set`, `done`, `claim` and `release` accept `--force` to write over someone
 else's unexpired claim.

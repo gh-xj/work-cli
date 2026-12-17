@@ -8,6 +8,10 @@
   stdin (one object per line), apply them sequentially, report per-line
   results and a summary (`--json` for a machine-readable summary), keep
   going past failures, and exit 1 if any line failed.
+- `work capabilities [--json]`: self-description of the installed binary
+  (name, version, global flags, every command with its args and flags),
+  derived from the CLI definitions so it cannot drift from the real
+  surface. Needs no store.
 
 ### Changed
 
@@ -28,6 +32,10 @@
   passed with `(expired)` so it doesn't read as live work; `work check`
   already warned about this. `--json` output is unchanged — a caller
   compares `claim_until` itself.
+- `skills/work-cli/SKILL.md` synced to the v0.4.0 surface: only real
+  commands and flags are documented, claim's 4h default and `--batch` are
+  included, and a test keeps the skill in step with
+  `work capabilities --json`.
 
 ## v0.4.0 — 2026-12-15 (breaking)
 

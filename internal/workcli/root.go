@@ -34,22 +34,23 @@ type CLI struct {
 	Actor       string           `help:"who is acting; recorded as updated_by and used by claim" env:"WORK_ACTOR"`
 	VersionFlag kong.VersionFlag `name:"version" help:"print version and exit"`
 
-	Init    InitCmd    `cmd:"" help:"initialize a work store"`
-	New     NewCmd     `cmd:"" help:"create a work item: work new \"<title>\" [key=value ...], or --batch for JSONL on stdin"`
-	Set     SetCmd     `cmd:"" help:"change fields: work set <id> key=value key+=v key-=v ..., or --batch for JSONL on stdin"`
-	Done    DoneCmd    `cmd:"" help:"mark an item done with a one-line result"`
-	Claim   ClaimCmd   `cmd:"" help:"become an item's claimant for 4h by default (fails while someone else holds it)"`
-	Release ReleaseCmd `cmd:"" help:"give up a claim, restoring the pre-claim status"`
-	Ask     AskCmd     `cmd:"" help:"park an item on a question for someone (default: owner)"`
-	Answer  AnswerCmd  `cmd:"" help:"answer an item's open question and unblock it"`
-	Ls      LsCmd      `cmd:"" help:"list items, open ones by default"`
-	View    ViewCmd    `cmd:"" help:"list a named view from config.yaml (ready, active, blocked, done, all built in)"`
-	Show    ShowCmd    `cmd:"" help:"print an item file as it is"`
-	Brief   BriefCmd   `cmd:"" help:"print an item with its parents and links, ready to hand to an agent"`
-	Check   CheckCmd   `cmd:"" help:"validate every item against config.yaml"`
-	Board   BoardCmd   `cmd:"" help:"render the store as a static HTML board"`
-	Migrate MigrateCmd `cmd:"" help:"bring an older store to this version"`
-	Version VersionCmd `cmd:"" help:"print build metadata"`
+	Init         InitCmd         `cmd:"" help:"initialize a work store"`
+	New          NewCmd          `cmd:"" help:"create a work item: work new \"<title>\" [key=value ...], or --batch for JSONL on stdin"`
+	Set          SetCmd          `cmd:"" help:"change fields: work set <id> key=value key+=v key-=v ..., or --batch for JSONL on stdin"`
+	Done         DoneCmd         `cmd:"" help:"mark an item done with a one-line result"`
+	Claim        ClaimCmd        `cmd:"" help:"become an item's claimant for 4h by default (fails while someone else holds it)"`
+	Release      ReleaseCmd      `cmd:"" help:"give up a claim, restoring the pre-claim status"`
+	Ask          AskCmd          `cmd:"" help:"park an item on a question for someone (default: owner)"`
+	Answer       AnswerCmd       `cmd:"" help:"answer an item's open question and unblock it"`
+	Ls           LsCmd           `cmd:"" help:"list items, open ones by default"`
+	View         ViewCmd         `cmd:"" help:"list a named view from config.yaml (ready, active, blocked, done, all built in)"`
+	Show         ShowCmd         `cmd:"" help:"print an item file as it is"`
+	Brief        BriefCmd        `cmd:"" help:"print an item with its parents and links, ready to hand to an agent"`
+	Check        CheckCmd        `cmd:"" help:"validate every item against config.yaml"`
+	Board        BoardCmd        `cmd:"" help:"render the store as a static HTML board"`
+	Migrate      MigrateCmd      `cmd:"" help:"bring an older store to this version"`
+	Version      VersionCmd      `cmd:"" help:"print build metadata"`
+	Capabilities CapabilitiesCmd `cmd:"" help:"print the command and flag surface (use --json for machine-readable output)"`
 
 	in  io.Reader
 	out io.Writer
