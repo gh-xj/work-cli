@@ -209,6 +209,9 @@ func (s *Store) Check() ([]Problem, error) {
 		return nil, err
 	}
 	var out []Problem
+	if cfg.Version > ConfigVersion {
+		out = append(out, Problem{Path: s.configPath(), Message: fmt.Sprintf("config.yaml: version %d is newer than this work supports (%d): upgrade work if other commands misbehave", cfg.Version, ConfigVersion), Warning: true})
+	}
 	for _, b := range bad {
 		out = append(out, Problem{Path: b.Path, Message: b.Err.Error()})
 	}

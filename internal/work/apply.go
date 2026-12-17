@@ -3,6 +3,7 @@ package work
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -140,6 +141,9 @@ func Validate(it *Item, cfg Config, exists func(id string) bool) []error {
 	}
 	if it.Doc.Get("id") != "" && it.Doc.Get("id") != it.ID {
 		bad("id %s does not match the file name", it.Doc.Get("id"))
+	}
+	if v, err := strconv.Atoi(it.Doc.Get("schema_version")); err == nil && v > SchemaVersion {
+		bad("schema_version %d is newer than this work supports (%d): upgrade work", v, SchemaVersion)
 	}
 	seen := map[string]bool{}
 	for _, key := range append(it.Doc.Keys(), requiredKeys(cfg)...) {

@@ -9,6 +9,12 @@
   Adopt `when: [status=done] require: [evidence!=]` or "active needs a
   claimant" on a store with old items without failing `check`.
 
+- Schema skew guard: an item whose `schema_version` is newer than this binary
+  supports (now 1) fails `check` and refuses writes with "upgrade work"; a
+  `config.yaml` `version` above 1 only makes `check` warn (hand-written
+  configs already say `version: 2`). Absent or 1 is unchanged; no format
+  change, so no migration.
+
 ### Tests
 
 - `TestEveryWritePathLogsAnEvent`: every write path (`new`, `set`, `claim`,
