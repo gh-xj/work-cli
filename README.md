@@ -49,8 +49,8 @@ claims), `--json` (machine-readable output, every payload carries
 | `release <id>` | drop the claim and restore the pre-claim status (claimant only, or `--force`) |
 | `ask <id> "<question>" [--to who] [--options "A\|B"]` | status `blocked`, `blocked_on`, `ask`, `ask_options` |
 | `answer <id> <text or option number>` | append to `answers`, clear the ask, `blocked` becomes `active` |
-| `ls [-w filter]... [-a] [--cols a,b] [--from store]...` | list open items (`-a` includes done and cancelled) |
-| `view [name]` | run a named view; without a name, list views |
+| `ls [-w filter]... [-a] [--cols a,b] [--from store]... [--sort keys] [--limit n]` | list open items (`-a` includes done and cancelled); `--sort deadline,priority:desc` (or `--sort=-deadline`) orders by value, empty last |
+| `view [name] [--sort keys] [--limit n]` | run a named view; without a name, list views |
 | `show <id>` | print the file as it is (`--json`: every key) |
 | `brief <id>` | Markdown hand-off: the item, its parent chain, open children, links, the raw file |
 | `check` | validate every file against `config.yaml`; expired claims are warnings |
@@ -132,7 +132,12 @@ key=       absent or empty
 key!=a|b   neither a nor b
 key!=      present and not empty
 key~text   contains text, case ignored
+key<v  key<=v  key>v  key>=v
+           ordering: numbers by value, dates (YYYY-MM-DD) and timestamps
+           by time, anything else as text; an absent key never matches
 ```
+
+Quote `<` and `>` in the shell: `work ls -w 'deadline<2026-12-23'`.
 
 ### Other stores
 
@@ -194,12 +199,16 @@ claimed from any other status, or whose status moved on while claimed
 version: 1
 fields:                     # extra keys `set` accepts
   epic:
-    type: enum              # line | text | enum | list | ref | time
+    type: enum              # line | text | enum | list | ref | time | date | number
     values: [api, web]
     labels: {api: API, web: Web}
     required: true
   eta:
     type: time
+  deadline:
+    type: date              # YYYY-MM-DD; check rejects anything else
+  effort:
+    type: number            # integer or decimal; compares numerically in -w and --sort
   gate:
     type: line
     label: Gate
