@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.0 — 2026-12-16
 
 ### Added
 
@@ -32,7 +32,7 @@
   passed with `(expired)` so it doesn't read as live work; `work check`
   already warned about this. `--json` output is unchanged — a caller
   compares `claim_until` itself.
-- `skills/work-cli/SKILL.md` synced to the v0.4.0 surface: only real
+- `skills/work-cli/SKILL.md` synced to the v0.5.0 surface: only real
   commands and flags are documented, claim's 4h default and `--batch` are
   included, and a test keeps the skill in step with
   `work capabilities --json`.
