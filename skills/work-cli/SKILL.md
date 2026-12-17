@@ -3,7 +3,7 @@ name: work-cli
 description: "Use when operating a repo-local `.work/` tracker with the `work` CLI (v0.4+): init a store, create, set, claim, release, ask/answer, finish, list, view, show, brief and check items, render the board, migrate an older store, or inspect the CLI surface with capabilities. Do not use for changing the work CLI implementation or redesigning the `.work/` convention."
 ---
 
-# Work CLI (v0.4+)
+# Work CLI (v0.6+)
 
 `work` is a local-first tracker: one YAML file per item in `.work/items/`,
 plus `.work/config.yaml`. There is no service and no network access.
@@ -44,8 +44,8 @@ These apply to every command and may come before or after it.
 - `set` and `new` only accept declared fields: core fields plus keys
   declared under `fields:` in `.work/config.yaml`. An unknown key fails
   and lists the known ones, so look at `config.yaml` first.
-- `status` is lifecycle only: `ready`, `active`, `blocked`, `done`,
-  `cancelled`. Who holds an item is `claimant` (with optional
+- `status` is lifecycle only: `ready`, `active`, `blocked`, `waiting`,
+  `watch`, `done`, `cancelled`. Who holds an item is `claimant` (with optional
   `claim_until`); what it waits on is `blocked_on` + `ask`.
 - A claim held by someone else refuses your write while it is unexpired.
   Do not use `--force` unless the claimant is gone and the owner agreed.
@@ -102,6 +102,15 @@ RFC 3339 time or a duration from now (`4h`, `2d`).
 Built-in fields include `priority`, `parent`, `evidence` (list) and
 `next_run` (time). `work done <id> "result" --evidence <url-or-commit>`
 (repeatable) appends to `evidence`.
+
+### Statuses and due dates
+
+Statuses: `ready`, `active`, `blocked` (waiting for a person's answer, via
+`ask`), `waiting` (parked on something external), `watch` (kept in sight),
+`done`, `cancelled`. `deadline` is a built-in date field (YYYY-MM-DD).
+`work view due [--days N]` shows open items overdue or due within N days
+(default 7), earliest first; overdue rows are marked `(overdue)`.
+`work view waiting` and `work view watch` list the parked ones.
 
 ### History
 
@@ -198,8 +207,8 @@ work brief W-0001 --compact              # short hand-off: no raw file, parents 
   last; `--limit n` keeps the first n after sorting. `--cols` picks the
   printed columns. `--from` adds another store read-only (`path/to/.work`
   or `name=path`); its ids print as `name:W-NNNN`.
-- `work view [name] [--cols a,b] [--sort keys] [--limit n]` runs a named view from `config.yaml`;
-  `ready`, `active`, `blocked`, `done` and `all` are built in. Without a
+- `work view [name] [--cols a,b] [--sort keys] [--limit n] [--days n]` runs a named view from `config.yaml`;
+  `ready`, `active`, `blocked`, `waiting`, `watch`, `done`, `all` and `due` are built in. Without a
   name it lists the views.
 - `work show <id>` prints the file unchanged; with `--json`, every key.
 - `work brief <id> [--compact]` prints a Markdown hand-off: the item, its

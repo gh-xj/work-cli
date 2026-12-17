@@ -34,7 +34,7 @@ td.id{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--mute)} td
 .wait table{border-color:var(--warn)} .wait h2{color:var(--warn)} .wait td.ask{background:var(--warnbg)}
 .wait ol{margin:4px 0 0;padding-left:20px}
 .chip{display:inline-block;padding:0 7px;border-radius:9px;font-size:12px;border:1px solid var(--line);white-space:nowrap}
-.s-active{color:var(--act);border-color:var(--act)}.s-blocked{color:var(--bad);border-color:var(--bad)}.s-ready{color:var(--mute)}.s-done{color:var(--ok);border-color:var(--ok)}
+.s-active{color:var(--act);border-color:var(--act)}.s-blocked{color:var(--bad);border-color:var(--bad)}.s-ready,.s-waiting,.s-watch{color:var(--mute)}.s-done{color:var(--ok);border-color:var(--ok)}
 .stale{color:var(--warn)} .mission{margin:0 0 6px;color:var(--mute)} .mission b{color:var(--fg)} .sub{color:var(--mute);font-size:12px}
 code{font:12px ui-monospace,Menlo,monospace;background:var(--line);padding:1px 4px;border-radius:3px;word-break:break-all}
 a{color:var(--act);word-break:break-all}
@@ -303,12 +303,12 @@ func writeGroups(w *strings.Builder, cfg Config, open []*Item, cardFilter []Filt
 // sortRows puts active work first, then blocked, then ready, each by
 // priority and id.
 func sortRows(rows []*Item) {
-	rankOf := map[string]int{"active": 0, "blocked": 1, "ready": 2}
+	rankOf := map[string]int{"active": 0, "blocked": 1, "waiting": 2, "ready": 3, "watch": 4}
 	r := func(it *Item) int {
 		if v, ok := rankOf[it.Status()]; ok {
 			return v
 		}
-		return 3
+		return 5
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]

@@ -70,13 +70,16 @@ internal/workcli/ --include='*.go' --exclude='*_test.go'` matches only
 
 ---
 
-## INV-6 &nbsp; Status is exactly `{ready, active, blocked, done, cancelled}`
+## INV-6 &nbsp; Status is exactly `{ready, active, blocked, waiting, watch, done, cancelled}`
 
 `config.yaml` may rename them for display (`statuses:`) but cannot add,
 remove or redefine them; `config.validate` rejects `values` on `status`.
+`waiting` (parked on something outside, nobody to ask) and `watch` (kept in
+sight, nothing to do yet) joined the original five in v0.6; both are open
+states, and no command moves an item into them on its own.
 
 **Verify** &nbsp; `var Statuses` in `internal/work/config.go` lists these
-five.
+seven.
 
 ---
 
