@@ -58,7 +58,7 @@ claims), `--json` (machine-readable output, every payload carries
 | `history <id> [--limit n]` | the logged changes of an item (`ts`, actor, op, summary) from `.work/events.jsonl` |
 | `check` | validate every file against `config.yaml`; expired claims are warnings |
 | `board [-o path\|-]` | render a static HTML board |
-| `migrate [--dry-run]` | bring a store written by an older version up to date |
+| `migrate [--dry-run]` | bring a store written by an older version up to date; items and `version` newer than the binary are flagged by `check` ("upgrade work") |
 | `version` | build metadata |
 | `capabilities` | self-description: name, version, global flags, every command with its args and flags; `--json` for machine-readable output, no store needed |
 

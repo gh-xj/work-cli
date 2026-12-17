@@ -22,6 +22,12 @@ const DefaultStoreDir = ".work"
 // SchemaVersion is written into every new item.
 const SchemaVersion = 1
 
+// ConfigVersion is the newest config.yaml `version` this binary understands.
+// A config that says more was probably written by a newer work. Hand-written
+// configs already say `version: 2` casually, so this only makes `check` warn;
+// loading never fails on it.
+const ConfigVersion = 1
+
 var (
 	ErrNotInitialized = errors.New("work store is not initialized")
 	ErrNotFound       = errors.New("work item not found")
