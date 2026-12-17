@@ -115,7 +115,8 @@ func TestCapabilitiesJSON(t *testing.T) {
 	}
 
 	wantFlags := map[string][]string{
-		"set":     {"force"},
+		"new":     {"batch"},
+		"set":     {"batch", "force"},
 		"done":    {"force"},
 		"claim":   {"for", "force"},
 		"release": {"force"},
@@ -150,6 +151,25 @@ func TestCapabilitiesJSON(t *testing.T) {
 	args := capabilityNames(t, commands["done"], "args")
 	if !args["id"] || !args["result"] {
 		t.Errorf("done args = %v, want id and result", keys(args))
+	}
+	// new's title and set's id are optional args: --batch supplies them
+	// from stdin instead, so kong must not require them up front.
+	for _, c := range []struct{ cmd, arg string }{{"new", "title"}, {"set", "id"}} {
+		raw, _ := commands[c.cmd]["args"].([]any)
+		found := false
+		for _, entry := range raw {
+			item, _ := entry.(map[string]any)
+			if item["name"] != c.arg {
+				continue
+			}
+			found = true
+			if item["required"] != false {
+				t.Errorf("%s %s arg: required = %v, want false (optional for --batch)", c.cmd, c.arg, item["required"])
+			}
+		}
+		if !found {
+			t.Errorf("%s args lack %q", c.cmd, c.arg)
+		}
 	}
 }
 
@@ -194,6 +214,7 @@ func TestSkillDocumentsRealSurface(t *testing.T) {
 		"inbox", "triage", "spaces", "leases",
 		"--type", "--policy", "--ttl", "--summary", "--evidence",
 		"version --check",
+		"the claim never expires", // stale: claim now defaults to 4h
 	} {
 		if strings.Contains(skill, gone) {
 			t.Errorf("skill still mentions removed %q", gone)
@@ -202,6 +223,7 @@ func TestSkillDocumentsRealSurface(t *testing.T) {
 	for _, want := range []string{
 		"--json", "--actor", "--store",
 		"claim", "--for", "ls", "--where", "--cols", "--from",
+		"--batch", "4h", "pre_claim_status", "(expired)",
 	} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("skill does not mention %q", want)

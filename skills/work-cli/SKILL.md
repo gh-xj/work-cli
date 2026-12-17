@@ -242,20 +242,5 @@ work board                       # static HTML
   --batch` read one JSON object per line from stdin instead of one call
   per item (see Batch below).
 
-## Replaced commands (v0.3 -> v0.4)
-
-| v0.3 | v0.4 |
-| --- | --- |
-| `work inbox add "x"` | `work new "x"` |
-| `work triage accept IN-1` | gone; items start `ready` |
-| lease claim / renew | `work claim` (4h by default), claim lives on the item |
-| `--type`, `show --policy`, scaffolds | gone; declare `fields:` and `rules:` in `config.yaml` |
-| `version --check` | gone (no network) |
-
-## Migrating an old store
-
-1. Commit the store (`leases/` is often git-ignored: copy it aside).
-2. `work migrate --dry-run`, read the list, then `work migrate`.
-3. `work check`. From now on only v0.4+ may write this store.
 Do not change `cmd/work`, `internal/work` or `internal/workcli` from this
 skill; those live in `gh-xj/work-cli`.
