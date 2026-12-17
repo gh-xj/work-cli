@@ -68,6 +68,7 @@ type Config struct {
 	Views    map[string][]string `yaml:"views,omitempty"`
 	Columns  []string            `yaml:"columns,omitempty"` // default `work ls` columns
 	Board    Board               `yaml:"board,omitempty"`
+	Stores   map[string]string   `yaml:"stores,omitempty"` // other stores by name: links and ids may say name:W-NNNN
 }
 
 // Statuses are the five fixed work states.
@@ -169,6 +170,9 @@ func (c Config) validate() error {
 	}
 	if f, ok := c.Fields["status"]; ok && len(f.Values) > 0 {
 		return errors.New("config.yaml: the five statuses are fixed; use statuses: for display names")
+	}
+	if err := c.validateStores(); err != nil {
+		return err
 	}
 	for i, r := range c.Rules {
 		if _, err := ParseFilters(append(append([]string{}, r.When...), r.Require...)); err != nil {

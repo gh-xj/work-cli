@@ -213,7 +213,9 @@ func (s *Store) Check() ([]Problem, error) {
 	}
 	seen := map[string]string{}
 	now := s.now()
+	opened := map[string]*Store{}
 	for _, it := range items {
+		out = append(out, s.linkProblems(it, opened)...)
 		for _, e := range Validate(it, cfg, func(id string) bool { _, ok := ids[id]; return ok }) {
 			out = append(out, Problem{Path: it.Path, Message: e.Error()})
 		}
