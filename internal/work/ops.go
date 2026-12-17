@@ -16,7 +16,7 @@ import (
 // Done marks an item done and records a one-line result. A cancelled item
 // must be reopened with `set status=...` first.
 func (s *Store) Done(id, result string, w Write) (*Item, error) {
-	return s.Update(id, w, func(it *Item, _ Config, _ string) error {
+	return s.Update(id, w, func(it *Item, cfg Config, _ string) error {
 		if it.Status() == "cancelled" {
 			return fmt.Errorf("%s is cancelled: reopen it with `work set %s status=active` before done", id, id)
 		}
@@ -27,7 +27,13 @@ func (s *Store) Done(id, result string, w Write) (*Item, error) {
 		if result != "" {
 			it.Doc.Set("result", result)
 		}
-		return nil
+		var add []string
+		for _, e := range w.Evidence {
+			if e = strings.TrimSpace(e); e != "" {
+				add = append(add, "evidence+="+e)
+			}
+		}
+		return Apply(it, cfg, add)
 	})
 }
 

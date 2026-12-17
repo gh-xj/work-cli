@@ -73,14 +73,16 @@ func (c *SetCmd) Run(g *CLI) error {
 }
 
 type DoneCmd struct {
-	ID     string   `arg:"" help:"item id"`
-	Result []string `arg:"" optional:"" help:"one-line result, stored in result"`
-	Force  bool     `help:"write even if someone else holds an unexpired claim"`
+	ID       string   `arg:"" help:"item id"`
+	Result   []string `arg:"" optional:"" help:"one-line result, stored in result"`
+	Evidence []string `help:"proof the work is done (URL, commit, path); repeatable, added to evidence"`
+	Force    bool     `help:"write even if someone else holds an unexpired claim"`
 }
 
 func (c *DoneCmd) Run(g *CLI) error {
 	w := g.write(nil)
 	w.Force = c.Force
+	w.Evidence = c.Evidence
 	it, err := g.store().Done(c.ID, strings.Join(c.Result, " "), w)
 	if err != nil {
 		return err

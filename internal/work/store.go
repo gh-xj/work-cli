@@ -227,6 +227,8 @@ type Write struct {
 	Assign []string // key=value, key+=value, key-=value
 	Actor  string   // recorded as updated_by when set
 	Force  bool     // write even when someone else holds an unexpired claim
+
+	Evidence []string // Done: entries added to the evidence list
 }
 
 // Create adds an item and returns it.

@@ -117,7 +117,7 @@ func TestCapabilitiesJSON(t *testing.T) {
 	wantFlags := map[string][]string{
 		"new":     {"batch"},
 		"set":     {"batch", "force"},
-		"done":    {"force"},
+		"done":    {"force", "evidence"},
 		"claim":   {"for", "force"},
 		"release": {"force"},
 		"ask":     {"to", "options"},
@@ -134,10 +134,11 @@ func TestCapabilitiesJSON(t *testing.T) {
 			}
 		}
 	}
-	// Flags removed in v0.4 must not reappear anywhere.
+	// Flags removed in v0.4 must not reappear anywhere. (--evidence came back
+	// on done in v0.6 as a plain list append, not the old typed evidence record.)
 	for name, cmd := range commands {
 		flags := capabilityNames(t, cmd, "flags")
-		for _, gone := range []string{"type", "policy", "ttl", "summary", "evidence"} {
+		for _, gone := range []string{"type", "policy", "ttl", "summary"} {
 			if flags[gone] {
 				t.Errorf("%s lists removed flag --%s", name, gone)
 			}
@@ -212,7 +213,7 @@ func TestSkillDocumentsRealSurface(t *testing.T) {
 	}
 	for _, gone := range []string{
 		"inbox", "triage", "spaces", "leases",
-		"--type", "--policy", "--ttl", "--summary", "--evidence",
+		"--type", "--policy", "--ttl", "--summary",
 		"version --check",
 		"the claim never expires", // stale: claim now defaults to 4h
 	} {
