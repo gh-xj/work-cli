@@ -158,6 +158,9 @@ func (g *CLI) batchNew() error {
 		if err := checkBatchOp(op, "new"); err != nil {
 			return "", err
 		}
+		if _, ok := op["if_match"]; ok {
+			return "", fmt.Errorf("%q is only for set --batch", "if_match")
+		}
 		if _, ok := op["force"]; ok {
 			return "", fmt.Errorf("%q is only for set --batch", "force")
 		}
@@ -223,7 +226,15 @@ func (g *CLI) batchSet(forceAll bool) error {
 			}
 			force = force || b
 		}
-		assign, err := batchAssignments(op, "id", "op", "force")
+		var ifMatch *int
+		if raw, ok := op["if_match"]; ok {
+			n, err := strconv.Atoi(fmt.Sprint(raw))
+			if _, isStr := raw.(string); isStr || err != nil || n < 0 {
+				return "", fmt.Errorf("%q must be a whole number (the item's rev)", "if_match")
+			}
+			ifMatch = &n
+		}
+		assign, err := batchAssignments(op, "id", "op", "force", "if_match")
 		if err != nil {
 			return "", err
 		}
@@ -232,6 +243,7 @@ func (g *CLI) batchSet(forceAll bool) error {
 		}
 		w := g.write(assign)
 		w.Force = force
+		w.IfMatch = ifMatch
 		it, err := g.store().Update(id, w, nil)
 		if err != nil {
 			return "", err

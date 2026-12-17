@@ -768,3 +768,56 @@ func TestExpiredClaimStaysVisibleInLs(t *testing.T) {
 		t.Fatalf("ls --json should not add the display marker: %q", rj.stdout)
 	}
 }
+
+func TestSetIfMatchAndRev(t *testing.T) {
+	store := newStore(t)
+	mustRun(t, store, "new", "x")
+	rev := func() int {
+		m := decode(t, mustRun(t, store, "--json", "show", "W-0001").stdout)["item"].(map[string]any)
+		return int(m["rev"].(float64))
+	}
+	if rev() != 1 {
+		t.Fatalf("rev after new = %d", rev())
+	}
+	mustRun(t, store, "set", "W-0001", "next=a", "--if-match", "1")
+	if rev() != 2 {
+		t.Fatalf("rev after set = %d", rev())
+	}
+	r := mustFail(t, store, "set", "W-0001", "next=b", "--if-match", "1")
+	if r.code != 1 || !strings.Contains(r.stderr, "rev 2") {
+		t.Errorf("exit %d stderr %q", r.code, r.stderr)
+	}
+	if got := decode(t, mustRun(t, store, "--json", "show", "W-0001").stdout)["item"].(map[string]any)["next"]; got != "a" {
+		t.Errorf("refused write changed next to %v", got)
+	}
+	mustFail(t, store, "set", "W-0001", "rev=7")
+	// batch: per-line if_match, a stale line fails and the rest run
+	out := runStdin(t, store, `{"id":"W-0001","next":"c","if_match":2}
+{"id":"W-0001","next":"d","if_match":2}
+`, "set", "--batch")
+	if out.code != 1 || !strings.Contains(out.stderr, "line 2") || !strings.Contains(out.stdout, "line 1: W-0001") {
+		t.Errorf("batch if_match: %+v", out)
+	}
+}
+
+func TestConcurrentCreatesGetDistinctIDs(t *testing.T) {
+	store := newStore(t)
+	const n = 12
+	done := make(chan result, n)
+	for i := 0; i < n; i++ {
+		go func() { done <- run(t, store, "new", "parallel") }()
+	}
+	seen := map[string]bool{}
+	for i := 0; i < n; i++ {
+		r := <-done
+		if r.code != 0 {
+			t.Fatalf("new failed: %+v", r)
+		}
+		id := strings.TrimSpace(r.stdout)
+		if seen[id] {
+			t.Errorf("duplicate id %s", id)
+		}
+		seen[id] = true
+	}
+	mustRun(t, store, "check")
+}

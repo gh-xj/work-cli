@@ -43,7 +43,7 @@ claims), `--json` (machine-readable output, every payload carries
 | --- | --- |
 | `init` | create `.work/` with `config.yaml`, `.gitignore`, `items/`; existing files are left alone |
 | `new "<title>" [k=v ...]` | create the next `W-NNNN` with status `ready`; `--batch` reads JSONL from stdin (below) |
-| `set <id> k=v ...` | change fields (see assignments below); `--batch` reads JSONL from stdin |
+| `set <id> k=v ... [--if-match rev]` | change fields (see assignments below); `--if-match` refuses a stale write; `--batch` reads JSONL from stdin |
 | `done <id> [result...] [--evidence x]...` | status `done`, clears any open ask, stores the one-line `result`, appends each `--evidence` (URL, commit, path) to the `evidence` list; refuses a cancelled item |
 | `claim <id> [--for 4h]` | make `--actor` the `claimant` for 4h by default (`--for 2d`, `--for 0` never expires); a `ready` item becomes `active`; claiming an item you already hold warns and renews |
 | `release <id>` | drop the claim and restore the pre-claim status (claimant only, or `--force`) |
@@ -65,6 +65,16 @@ item in `ls`, `view`, `show` and write results; a key an item lacks is
 
 `set`, `done`, `claim` and `release` accept `--force` to write over someone
 else's unexpired claim.
+
+### Revisions and concurrent writers
+
+Every write bumps `rev` (a managed integer; a file written before v0.6 has
+none and reads as 0). `work set <id> k=v --if-match <rev>` fails with exit 1
+and changes nothing if the item is no longer at that rev, so a caller that
+read the item earlier cannot overwrite someone else's change; `set --batch`
+takes `"if_match": <rev>` per line. New ids are reserved with an `O_EXCL`
+placeholder (`items/.W-NNNN.id`) before the item is written, in addition to
+the store lock.
 
 ### Assignments
 

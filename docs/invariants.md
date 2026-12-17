@@ -96,11 +96,12 @@ writes one of the INV-6 values.
 ## INV-8 &nbsp; Managed keys are written only by `work`
 
 `schema_version`, `id`, `created_at`, `updated_at`, `updated_by`,
-`completed_at`, `blocked_since`, `answers` and `pre_claim_status` are
-refused by `set` and cannot be declared in `config.yaml`. `completed_at`
+`completed_at`, `blocked_since`, `answers`, `pre_claim_status` and `rev`
+are refused by `set` and cannot be declared in `config.yaml`. `completed_at`
 follows `status=done`; `blocked_since` follows `blocked_on`;
 `pre_claim_status` follows a claim that moved the item out of `ready` and
-is cleared with the claim.
+is cleared with the claim; `rev` counts writes and goes up by one on every
+`Create`/`Update` (an item from before v0.6 has none and reads as 0).
 
 **Verify** &nbsp; `managedFields` in `internal/work/config.go`;
 `Apply` and `Config.validate` reject them; `Store.finish` derives the
