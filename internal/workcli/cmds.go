@@ -509,6 +509,11 @@ func (c *CheckCmd) Run(g *CLI) error {
 	if err != nil {
 		return err
 	}
+	forks, err := g.forkProblems()
+	if err != nil {
+		return err
+	}
+	problems = append(problems, forks...)
 	errors := 0
 	for _, p := range problems {
 		if !p.Warning {
@@ -637,4 +642,21 @@ func (c *HistoryCmd) Run(g *CLI) error {
 		fmt.Fprintf(g.stdout(), "%s\t%s\t%s\t%s\n", ev.TS, actor, ev.Op, ev.Summary)
 	}
 	return nil
+}
+
+// forkProblems reports items that exist only in this worktree's own .work
+// while the store is shared: a copy made before v0.7 (or by store_scope:
+// worktree) that the shared store does not know about.
+func (g *CLI) forkProblems() ([]work.Problem, error) {
+	if g.res == nil || !g.res.Redirected() {
+		return nil, nil
+	}
+	own := filepath.Join(g.res.Worktree, work.DefaultStoreDir)
+	ids, err := work.ForkedIDs(own, g.res.Path)
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	msg := fmt.Sprintf("forked store: %s has items %s that are not in the shared store %s; copy them over or delete %s",
+		own, strings.Join(ids, ", "), g.res.Path, own)
+	return []work.Problem{{Path: own, Message: msg}}, nil
 }

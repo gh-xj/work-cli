@@ -517,3 +517,24 @@ func TestClaimExpiredWithNoReleaseOrTakeover(t *testing.T) {
 		t.Fatal("ClaimExpired true on an unclaimed item")
 	}
 }
+
+func TestParseWorktrees(t *testing.T) {
+	main, n := parseWorktrees("worktree /r\nHEAD abc\nbranch refs/heads/main\n\nworktree /w1\nHEAD abc\ndetached\n\nworktree /gone\nHEAD abc\ndetached\nprunable gitdir file points to non-existent location\n")
+	if main != "/r" || n != 2 {
+		t.Fatalf("main=%q n=%d", main, n)
+	}
+	main, n = parseWorktrees("worktree /bare.git\nbare\n\nworktree /w\nHEAD abc\ndetached\n")
+	if main != "" || n != 1 {
+		t.Fatalf("bare: main=%q n=%d", main, n)
+	}
+}
+
+func TestResolveStoreNonGitAndExplicit(t *testing.T) {
+	dir := t.TempDir()
+	if r := ResolveStore(dir, ""); r.Path != ".work" || r.Source != SourceLocal || r.Redirected() {
+		t.Fatalf("non-git: %+v", r)
+	}
+	if r := ResolveStore(dir, "/x/.work"); r.Path != "/x/.work" || r.Source != SourceExplicit {
+		t.Fatalf("explicit: %+v", r)
+	}
+}

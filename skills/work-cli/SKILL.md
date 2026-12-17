@@ -26,13 +26,28 @@ These apply to every command and may come before or after it.
 
 | Flag | Meaning |
 | --- | --- |
-| `--store PATH` | store directory (default `.work`, env `WORK_STORE`) |
+| `--store PATH` | store directory, used verbatim (default `.work`; in a linked git worktree the main worktree's `.work`; env `WORK_STORE`) |
 | `--actor NAME` | who is acting (env `WORK_ACTOR`); recorded as `updated_by`, used by claims |
 | `--json` | machine-readable output; every payload carries `schema_version: "v2"` |
 | `-v`, `--verbose` | debug logs |
 | `--no-color` | disable colorized output |
 | `--version` | print version and exit |
 | `-h`, `--help` | context-sensitive help |
+
+## One store per git repository
+
+All worktrees of a repo share the main worktree's `.work` (v0.7+). A
+redirect prints `work: store /repo/.work (shared by N worktrees)` on stderr
+and `--json` adds `store_resolution`. `work init` in a linked worktree
+initializes the main store and creates nothing locally. Claims, ids and
+`--if-match` work across worktrees; the store `flock` serializes writes.
+`--store`/`$WORK_STORE` bypass git. `store_scope: worktree` in `config.yaml`
+(checked in the worktree's own `.work/config.yaml` first, then the main
+store's) restores one store per checkout. If a linked worktree still has
+its own `.work/items`, `work check` fails with `forked store` and lists the
+ids missing from the shared store: copy them over, then delete that
+`.work`. Do not commit store items from a worktree; `.work/.gitignore`
+already covers `.lock`, `.*.tmp`, `.W-*.id` and `board.html`.
 
 ## Rules
 

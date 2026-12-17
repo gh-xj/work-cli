@@ -31,7 +31,7 @@ type CLI struct {
 	NoColor     bool             `name:"no-color" help:"disable colorized output"`
 	JSON        bool             `help:"emit machine-readable JSON output"`
 	Fields      string           `help:"with --json, keep only these item keys, e.g. id,status,deadline (missing keys are null)"`
-	Store       string           `help:"path to the work store" default:".work" env:"WORK_STORE"`
+	Store       string           `help:"path to the work store, used verbatim (default: .work; in a linked git worktree the main worktree's .work)" env:"WORK_STORE"`
 	Actor       string           `help:"who is acting; recorded as updated_by and used by claim" env:"WORK_ACTOR"`
 	VersionFlag kong.VersionFlag `name:"version" help:"print version and exit"`
 
@@ -54,6 +54,7 @@ type CLI struct {
 	Version      VersionCmd      `cmd:"" help:"print build metadata"`
 	Capabilities CapabilitiesCmd `cmd:"" help:"print the command and flag surface (use --json for machine-readable output)"`
 
+	res *work.Resolution // set by store()
 	in  io.Reader
 	out io.Writer
 	err io.Writer
@@ -80,7 +81,21 @@ func (c *CLI) stderr() io.Writer {
 	return os.Stderr
 }
 
-func (c *CLI) store() *work.Store { return work.New(c.Store) }
+// store resolves the store once: --store/$WORK_STORE verbatim, else through
+// git (see work.ResolveStore). A redirect to another worktree's store is
+// announced on stderr. It also sets c.Store to the path chosen.
+func (c *CLI) store() *work.Store {
+	if c.res == nil {
+		cwd, _ := os.Getwd()
+		r := work.ResolveStore(cwd, c.Store)
+		c.res = &r
+		c.Store = r.Path
+		if r.Redirected() {
+			fmt.Fprintf(c.stderr(), "work: store %s (shared by %d worktrees)\n", r.Path, r.Worktrees)
+		}
+	}
+	return work.New(c.Store)
+}
 
 func (c *CLI) write(assign []string) work.Write {
 	return work.Write{Assign: assign, Actor: c.Actor}
@@ -88,6 +103,9 @@ func (c *CLI) write(assign []string) work.Write {
 
 func (c *CLI) emit(payload map[string]any) error {
 	payload["schema_version"] = "v2"
+	if c.res != nil {
+		payload["store_resolution"] = c.res
+	}
 	enc := json.NewEncoder(c.stdout())
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
