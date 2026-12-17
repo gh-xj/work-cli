@@ -89,3 +89,44 @@ func TestStoresConfigValidated(t *testing.T) {
 		t.Errorf("stderr = %q", r.stderr)
 	}
 }
+
+func TestStoresList(t *testing.T) {
+	a, b := twoStores(t)
+	mustRun(t, b, "new", "Second")
+	mustRun(t, b, "done", "W-0002", "ok")
+	writeFile(t, filepath.Join(a, "config.yaml"), "version: 1\nstores:\n  b: ../repo-b/.work\n  gone: ../nowhere/.work\n")
+
+	var out struct {
+		Stores []struct {
+			Name      string         `json:"name"`
+			Path      string         `json:"path"`
+			Exists    bool           `json:"exists"`
+			Items     int            `json:"items"`
+			Status    map[string]int `json:"status"`
+			UpdatedAt string         `json:"updated_at"`
+			Error     string         `json:"error"`
+		}
+	}
+	if err := json.Unmarshal([]byte(mustRun(t, a, "--json", "stores").stdout), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Stores) != 2 || out.Stores[0].Name != "b" || out.Stores[1].Name != "gone" {
+		t.Fatalf("stores = %+v", out.Stores)
+	}
+	b0 := out.Stores[0]
+	if !b0.Exists || b0.Items != 2 || b0.Status["ready"] != 1 || b0.Status["done"] != 1 || b0.UpdatedAt == "" || !strings.HasSuffix(b0.Path, "repo-b/.work") {
+		t.Errorf("b = %+v", b0)
+	}
+	if g := out.Stores[1]; g.Exists || g.Error == "" {
+		t.Errorf("gone = %+v", g)
+	}
+	plain := mustRun(t, a, "stores").stdout
+	if !strings.Contains(plain, "b\t") || !strings.Contains(plain, "2 items") || !strings.Contains(plain, "ready=1 done=1") || !strings.Contains(plain, "gone\t") {
+		t.Errorf("plain = %s", plain)
+	}
+	// no registry: a hint, exit 0
+	c := newStore(t)
+	if got := mustRun(t, c, "stores").stdout; !strings.Contains(got, "no stores registered") {
+		t.Errorf("empty = %s", got)
+	}
+}
