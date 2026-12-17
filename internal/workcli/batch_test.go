@@ -241,6 +241,75 @@ func TestBatchUsageErrors(t *testing.T) {
 	}
 }
 
+// batchTitle used to compare the top-level title and fields.title with
+// !=, which panics on uncomparable types (slices, maps) once Values were
+// decoded from JSON into any. It must now report a line error instead.
+func TestBatchTitleConflict(t *testing.T) {
+	store := newStore(t)
+	input := strings.Join([]string{
+		// Matching title at the top level and in fields is not a conflict.
+		`{"title":"Same","fields":{"title":"Same"}}`,
+		// A scalar mismatch is a reported conflict, not a panic.
+		`{"title":"A","fields":{"title":"B"}}`,
+		// A non-string (uncomparable) title in both places must not panic
+		// the batch; it is a reported line error either way.
+		`{"title":["a"],"fields":{"title":["b"]}}`,
+		`{"title":["a"],"fields":{"title":["a"]}}`,
+	}, "\n") + "\n"
+	r := runStdin(t, store, input, "new", "--batch")
+	if r.code != 1 {
+		t.Fatalf("exit = %d, want 1 (no panic)\nstdout: %s\nstderr: %s", r.code, r.stdout, r.stderr)
+	}
+	if !strings.HasSuffix(r.stdout, "batch new: 1 created, 3 failed\n") {
+		t.Fatalf("stdout = %q", r.stdout)
+	}
+	for _, want := range []string{
+		`line 2: error: conflicting "title" values at the top level and in fields`,
+		`line 3: error:`,
+		`line 4: error:`,
+	} {
+		if !strings.Contains(r.stderr, want) {
+			t.Fatalf("stderr lacks %q:\n%s", want, r.stderr)
+		}
+	}
+	if got := showItem(t, store, "W-0001")["title"]; got != "Same" {
+		t.Fatalf("matching title = %v", got)
+	}
+}
+
+// set --batch treats title like any other declared field when it arrives
+// through fields rather than at the top level (title has no special
+// handling in batchSet; batchTitle is new-only).
+func TestBatchSetFieldsTitle(t *testing.T) {
+	store := newStore(t)
+	mustRun(t, store, "new", "Old title")
+	r := runStdin(t, store, `{"id":"W-0001","fields":{"title":"New title"}}`+"\n", "set", "--batch")
+	if r.code != 0 {
+		t.Fatalf("exit = %d\nstdout: %s\nstderr: %s", r.code, r.stdout, r.stderr)
+	}
+	if got := showItem(t, store, "W-0001")["title"]; got != "New title" {
+		t.Fatalf("title = %v, want \"New title\"", got)
+	}
+}
+
+// checkBatchOp's op check must refuse a mismatch in both directions:
+// op:"set" fed to new --batch is covered by TestBatchRejectsBadShapes;
+// this covers op:"new" fed to set --batch.
+func TestBatchOpMismatchBothDirections(t *testing.T) {
+	store := newStore(t)
+	mustRun(t, store, "new", "Existing")
+	r := runStdin(t, store, `{"op":"new","id":"W-0001","next":"x"}`+"\n", "set", "--batch")
+	if r.code != 1 || !strings.HasSuffix(r.stdout, "batch set: 0 updated, 1 failed\n") {
+		t.Fatalf("op mismatch into set --batch: %+v", r)
+	}
+	if !strings.Contains(r.stderr, `op "new" does not match set --batch`) {
+		t.Fatalf("stderr = %q", r.stderr)
+	}
+	if _, ok := showItem(t, store, "W-0001")["next"]; ok {
+		t.Fatal("mismatched op line still wrote")
+	}
+}
+
 func TestBatchLongLineAndBoardAuto(t *testing.T) {
 	store := newStore(t)
 	writeFile(t, filepath.Join(store, "config.yaml"), "version: 1\nboard:\n  auto: true\n")

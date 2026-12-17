@@ -103,7 +103,10 @@ declared fields are accepted, exactly as with `k=v`. `title`, `id`, `op`,
 if present, must name the command (`"new"` or `"set"`). On `set --batch`,
 `--force` applies to every line and a line may also carry `"force": true`.
 
-A line that fails is reported and the remaining lines still run. Plain
+A line that fails is reported and the remaining lines still run, except a
+line over 10MB: the scanner cannot recover from it, so it is reported as
+the last result and every line after it is not read, not just the long
+one. Plain
 output is one `line N: W-NNNN` per success on stdout, one
 `line N: error: ...` per failure on stderr, then a summary:
 

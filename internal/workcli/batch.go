@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -31,7 +32,11 @@ import (
 // are applied in sorted order; use assign when order matters.
 
 // maxBatchLine bounds one JSONL line; descriptions can be long, so this is
-// far above bufio.Scanner's 64K default.
+// far above bufio.Scanner's 64K default. A line over this stops the
+// scanner for good (bufio.Scanner cannot resync mid-token), so it is
+// recorded as the final result and every later line is silently never
+// read — unlike an ordinary per-line failure, which still lets the rest
+// of the batch run.
 const maxBatchLine = 10 << 20
 
 type batchResult struct {
@@ -179,7 +184,9 @@ func batchTitle(op map[string]any) (string, error) {
 	if fields, isMap := op["fields"].(map[string]any); isMap {
 		if nested, has := fields["title"]; has {
 			delete(fields, "title")
-			if ok && nested != raw {
+			// reflect.DeepEqual, not !=: both sides come from json.Unmarshal
+			// into any, so either can be a slice or map, which panics on ==.
+			if ok && !reflect.DeepEqual(nested, raw) {
 				return "", fmt.Errorf("conflicting %q values at the top level and in fields", "title")
 			}
 			raw, ok = nested, true
