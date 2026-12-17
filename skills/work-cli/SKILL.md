@@ -1,31 +1,224 @@
 ---
 name: work-cli
-description: "Use when operating a repo-local `.work/` tracker with the `work` CLI (v0.4+): create, set, claim, ask/answer, finish and list items, check a store, render the board, or migrate an older store. Do not use for changing the work CLI implementation or redesigning the `.work/` convention."
+description: "Use when operating a repo-local `.work/` tracker with the `work` CLI (v0.4+): init a store, create, set, claim, release, ask/answer, finish, list, view, show, brief and check items, render the board, migrate an older store, or inspect the CLI surface with capabilities. Do not use for changing the work CLI implementation or redesigning the `.work/` convention."
 ---
 
 # Work CLI (v0.4+)
 
-`work` is a local-first tracker: one YAML file per item in `.work/items/`.
-Run `work --help` and read the repo README for the full command list. This
-skill covers how an agent should operate it.
+`work` is a local-first tracker: one YAML file per item in `.work/items/`,
+plus `.work/config.yaml`. There is no service and no network access.
+
+When the installed version is unknown, or a command here fails, ask the
+binary what it supports instead of guessing:
+
+```sh
+work capabilities --json   # name, version, global flags, every command
+work --help                # same surface, human-readable
+work ls --help             # flags for one command
+```
+
+Trust `work capabilities --json` over this file: it is derived from the
+binary itself, so it describes the version actually installed.
+
+## Global flags
+
+These apply to every command and may come before or after it.
+
+| Flag | Meaning |
+| --- | --- |
+| `--store PATH` | store directory (default `.work`, env `WORK_STORE`) |
+| `--actor NAME` | who is acting (env `WORK_ACTOR`); recorded as `updated_by`, used by claims |
+| `--json` | machine-readable output; every payload carries `schema_version: "v2"` |
+| `-v`, `--verbose` | debug logs |
+| `--no-color` | disable colorized output |
+| `--version` | print version and exit |
+| `-h`, `--help` | context-sensitive help |
 
 ## Rules
 
 - Pass `--actor <name>` (or set `WORK_ACTOR`) on every write. Without it a
   write is not checked against claims.
-- Write through `work new` / `work set` / `work done`. Do not hand-edit item
-  files unless `work` cannot express the change; run `work check` afterwards.
-- `set` only accepts declared fields; an unknown key fails and lists the
-  known ones. Look at `.work/config.yaml` `fields:` first.
+- Write through `work new` / `work set` / `work done` and the other write
+  commands below. Do not hand-edit item files unless `work` cannot express
+  the change; run `work check` afterwards.
+- `set` and `new` only accept declared fields: core fields plus keys
+  declared under `fields:` in `.work/config.yaml`. An unknown key fails
+  and lists the known ones, so look at `config.yaml` first.
 - `status` is lifecycle only: `ready`, `active`, `blocked`, `done`,
-  `cancelled`. Who holds an item is `claimant`; what it waits on is
-  `blocked_on` + `ask`.
+  `cancelled`. Who holds an item is `claimant` (with optional
+  `claim_until`); what it waits on is `blocked_on` + `ask`.
+- A claim held by someone else refuses your write while it is unexpired.
+  Do not use `--force` unless the claimant is gone and the owner agreed.
 - Never run a v0.3.x `work` against a store that v0.4 has written or
   migrated: it drops keys it does not know and has no claim handling.
+
+## Commands
+
+### Set up and inspect the CLI
+
+```sh
+work init                    # create .work/ (config.yaml, .gitignore, items/)
+work version                 # build metadata; also: work --version
+work --json version          # same, as JSON
+work capabilities            # command and flag surface, human-readable
+work capabilities --json     # same, as JSON; needs no store
+```
+
+`work init` leaves existing files alone.
+
+### Create and change items
+
+```sh
+work new "Ship the parser" priority=P1 label=api next="write tests"
+work set W-0001 next="wait for review" link+=https://example.com/pr/1
+work set W-0001 next=        # empty value deletes the key
+work done W-0001 shipped in v0.4
+```
+
+- `work new "<title>" [key=value ...]` creates the next `W-NNNN` with
+  status `ready` and prints the new id.
+- `work set <id> key=value ...` changes fields (assignments below).
+- `work done <id> [result...]` sets status `done`, clears any open ask,
+  and stores the trailing words as the one-line `result`. It is
+  positional text, not a flag. `work done` refuses a cancelled item;
+  reopen one with `work set W-0001 status=active`.
+- `work set`, `work done`, `work claim` and `work release` accept
+  `--force` to write over someone else's unexpired claim.
+- `work new --batch` and `work set --batch` take JSONL on stdin instead
+  of one call per item (see Batch below).
+
+Assignments, for `work new` and `work set`:
+
+```
+key=value     set a field; key= deletes it
+list=a,b      replace a list
+list+=v       add one entry if missing
+list-=v       remove one entry
+```
+
+`link` and `label` stand for `links` and `labels`. Time fields take an
+RFC 3339 time or a duration from now (`4h`, `2d`).
+
+### Batch: many items at once
+
+```sh
+work new --batch <<'EOF'
+{"title": "Ship it", "priority": "P1", "labels": ["api"]}
+{"title": "Child", "parent": "W-0001"}
+EOF
+work set --batch <<'EOF'
+{"id": "W-0001", "next": "review"}
+{"id": "W-0002", "fields": {"status": "active"}, "force": true}
+EOF
+```
+
+- One JSON object per line; `new` needs `title`, `set` needs `id`, every
+  other top-level key is a field (or use `fields`/`assign` explicitly).
+  Lines run in order, so a later line can reference an item an earlier
+  line created.
+- A failing line is reported and the rest still run (exit 1 if any line
+  failed) — except a line over 10MB, which stops the batch for good; any
+  line after it is never read.
+- `--json` prints one summary object (`total`, `succeeded`, `failed`,
+  `results`); otherwise one `line N: W-NNNN` or `line N: error: ...` per
+  line, then a summary line.
+
+### Claim, ask, answer
+
+```sh
+export WORK_ACTOR=alice
+work claim W-0001             # alice becomes claimant for 4h; ready -> active
+work claim W-0001 --for 0     # no expiry; same actor re-claiming just renews
+work release W-0001           # drop the claim; restores the pre-claim status
+work ask W-0001 "Merge now?" --to owner --options "merge|wait"
+work answer W-0001 1         # picks "merge"; blocked -> active
+work answer W-0001 merge after the release
+```
+
+- `work claim <id> [--for 4h] [--force]` makes `--actor` the `claimant`;
+  `--for` takes a duration such as `4h` or `2d`, defaults to `4h`, and
+  `--for 0` claims with no expiry. Claiming an item you already hold warns
+  on stderr and renews the expiry instead of failing. An expired claim
+  does not resurrect the item or hide it: it stays `active` with the
+  stale claim still on disk — anyone may claim it without `--force` — and
+  `work ls` marks it `(expired)` since the `ready` view no longer shows
+  it; `work check` also warns.
+- `work release <id> [--force]` drops the claim (claimant only, unless
+  `--force`) and restores the status the item had before it was claimed
+  (`pre_claim_status`), unless the status moved on while claimed (blocked,
+  done, cancelled), which release leaves alone.
+- `work ask <id> "<question>" [--to who] [--options "A|B"]` sets status
+  `blocked` and records `blocked_on`, `ask` and `ask_options`. `--to`
+  defaults to `owner`.
+- `work answer <id> <text or option number>` appends to `answers`,
+  clears the ask, and moves `blocked` back to `active`. Answering always
+  goes through, even under someone else's claim.
+
+### List, view, show, brief, check
+
+```sh
+work ls                                  # open items
+work ls --where status=ready --where priority=P1
+work ls -a -w status=done --cols id,result
+work ls --from ../other-repo/.work       # also read another store
+work ls --from other=../other-repo/.work
+work view                                # list views
+work view blocked                        # run a named view
+work view blocked --cols id,claimant,title
+work show W-0001                         # the item file, as it is
+work --json show W-0001                  # every key, as JSON
+work brief W-0001                        # hand-off summary for an agent
+work check                               # validate every file
+work --json ls --where status=blocked    # machine-readable listing
+```
+
+- `work ls [-w|--where filter]... [-a|--all] [--cols a,b] [--from store]...`
+  lists open items; `-a` includes done and cancelled. `--cols` picks the
+  printed columns. `--from` adds another store read-only (`path/to/.work`
+  or `name=path`); its ids print as `name:W-NNNN`.
+- `work view [name] [--cols a,b]` runs a named view from `config.yaml`;
+  `ready`, `active`, `blocked`, `done` and `all` are built in. Without a
+  name it lists the views.
+- `work show <id>` prints the file unchanged; with `--json`, every key.
+- `work brief <id>` prints a Markdown hand-off: the item, its parent
+  chain, open children, links and the raw file.
+- `work check` validates every file against `config.yaml` and exits 1 on
+  errors; expired claims are warnings.
+
+Filters, for `work ls --where`, views, rules and the board. Every filter
+must hold:
+
+```
+key=a|b    value is a or b (a list: holds a or b)
+key=       absent or empty
+key!=a|b   neither a nor b
+key!=      present and not empty
+key~text   contains text, case ignored
+```
+
+### Board and migrate
+
+```sh
+work board                   # static HTML, .work/board.html by default
+work board -o board.html     # write the HTML here
+work board -o -              # write the HTML to stdout
+work migrate --dry-run       # report what would change, write nothing
+work migrate                 # bring an older store up to date
+```
+
+- `work board [-o|--out path|-]` renders a static HTML board. The
+  default path comes from `board.out` in `config.yaml`, relative to the
+  store, else `board.html` in the store.
+- `work migrate [--dry-run]` upgrades a store written by an older
+  version. Commit the store first, run `work migrate --dry-run` and read
+  the list, then `work migrate`, then `work check`. From then on only
+  v0.4+ may write that store. The repo README covers what migration
+  converts and removes.
 
 ## Daily loop
 
 ```sh
+work capabilities --json         # confirm the installed surface
 work ls                          # open items; -w 'key=a|b' to filter, -a for all
 work new "title" epic=api        # prints the new id
 work claim W-0007                # you become claimant for 4h; ready -> active
@@ -45,22 +238,9 @@ work board                       # static HTML
   claiming an item you already hold warns and renews the expiry.
 - `done` refuses a cancelled item. Reopen it with `set status=active`.
 - Filters: `key=a|b`, `key=` (empty), `key!=a`, `key~text`.
-
-## Replaced commands (v0.3 -> v0.4)
-
-| v0.3 | v0.4 |
-| --- | --- |
-| `work inbox add "x"` | `work new "x"` |
-| `work triage accept IN-1` | gone; items start `ready` |
-| lease claim / renew | `work claim` (4h by default), claim lives on the item |
-| `--type`, `show --policy`, scaffolds | gone; declare `fields:` and `rules:` in `config.yaml` |
-| `version --check` | gone (no network) |
-
-## Migrating an old store
-
-1. Commit the store (`leases/` is often git-ignored: copy it aside).
-2. `work migrate --dry-run`, read the list, then `work migrate`.
-3. `work check`. From now on only v0.4+ may write this store.
+- Creating or changing many items at once: `work new --batch` / `work set
+  --batch` read one JSON object per line from stdin instead of one call
+  per item (see Batch below).
 
 Do not change `cmd/work`, `internal/work` or `internal/workcli` from this
 skill; those live in `gh-xj/work-cli`.

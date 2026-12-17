@@ -18,8 +18,9 @@ a richer lifecycle:
 - `cmd/work/main.go`: entry point, `os.Exit(workcli.Execute(os.Args[1:]))`.
 - `internal/workcli/`: CLI surface. `root.go` holds the `CLI` struct
   (global flags `--store`, `--json`, `--actor`, writers), `emit` and
-  `execWriters`; `cmds.go` holds the subcommands; `board.go` the board
-  command and `refreshBoard`, which write commands call when
+  `execWriters`; `cmds.go` holds the subcommands; `capabilities.go`
+  derives `work capabilities` from the `CLI` struct tags; `board.go`
+  the board command and `refreshBoard`, which write commands call when
   `board.auto` is set.
 - `internal/work/`: the store.
   - `doc.go`: `Doc`, a YAML record that rewrites only the keys it touched.
