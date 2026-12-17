@@ -84,8 +84,9 @@ five.
 
 Who holds an item is `claimant` (+ `claim_until`); what it waits on is
 `blocked_on` + `ask`. Commands derive status from these (`claim` moves
-`ready` to `active`, `ask` to `blocked`, `answer` back to `active`) but
-never invent a status to mean "claimed" or "in review".
+`ready` to `active`, `release` restores the recorded `pre_claim_status`
+when the item is still `active`, `ask` to `blocked`, `answer` back to
+`active`) but never invent a status to mean "claimed" or "in review".
 
 **Verify** &nbsp; every `Doc.Set("status", ...)` in `internal/work/`
 writes one of the INV-6 values.
@@ -95,9 +96,11 @@ writes one of the INV-6 values.
 ## INV-8 &nbsp; Managed keys are written only by `work`
 
 `schema_version`, `id`, `created_at`, `updated_at`, `updated_by`,
-`completed_at`, `blocked_since` and `answers` are refused by `set` and
-cannot be declared in `config.yaml`. `completed_at` follows
-`status=done`; `blocked_since` follows `blocked_on`.
+`completed_at`, `blocked_since`, `answers` and `pre_claim_status` are
+refused by `set` and cannot be declared in `config.yaml`. `completed_at`
+follows `status=done`; `blocked_since` follows `blocked_on`;
+`pre_claim_status` follows a claim that moved the item out of `ready` and
+is cleared with the claim.
 
 **Verify** &nbsp; `managedFields` in `internal/work/config.go`;
 `Apply` and `Config.validate` reject them; `Store.finish` derives the

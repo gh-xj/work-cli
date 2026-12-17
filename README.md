@@ -19,7 +19,7 @@ work init                                   # create .work/ in $PWD
 work new "Ship the parser" priority=P1 label=api next="write tests"
 work set W-0001 link+=https://example.com/pr/1 next=   # empty value deletes
 export WORK_ACTOR=alice
-work claim W-0001 --for 2d                  # alice holds it for two days
+work claim W-0001                           # alice holds it; expires in 4h by default
 work ask W-0001 "Merge now?" --to owner --options "merge|wait"
 work answer W-0001 1                        # picks "merge", item unblocks
 work done W-0001 shipped in v0.4
@@ -44,8 +44,8 @@ claims), `--json` (machine-readable output, every payload carries
 | `new "<title>" [k=v ...]` | create the next `W-NNNN` with status `ready` |
 | `set <id> k=v ...` | change fields (see assignments below) |
 | `done <id> [result...]` | status `done`, clears any open ask, stores the one-line `result`; refuses a cancelled item |
-| `claim <id> [--for 4h]` | make `--actor` the `claimant`; a `ready` item becomes `active` |
-| `release <id>` | drop the claim (claimant only, or `--force`) |
+| `claim <id> [--for 4h]` | make `--actor` the `claimant` for 4h by default (`--for 2d`, `--for 0` never expires); a `ready` item becomes `active`; claiming an item you already hold warns and renews |
+| `release <id>` | drop the claim and restore the pre-claim status (claimant only, or `--force`) |
 | `ask <id> "<question>" [--to who] [--options "A\|B"]` | status `blocked`, `blocked_on`, `ask`, `ask_options` |
 | `answer <id> <text or option number>` | append to `answers`, clear the ask, `blocked` becomes `active` |
 | `ls [-w filter]... [-a] [--cols a,b] [--from store]...` | list open items (`-a` includes done and cancelled) |
@@ -121,16 +121,23 @@ store makes it mandatory and stable with a field declaration (below).
 
 Written by `work` only, refused by `set`: `schema_version`, `id`,
 `created_at`, `updated_at`, `updated_by`, `completed_at`, `blocked_since`,
-`answers`. `completed_at` follows `status=done`; `blocked_since` follows
-`blocked_on`.
+`answers`, `pre_claim_status`. `completed_at` follows `status=done`;
+`blocked_since` follows `blocked_on`; `pre_claim_status` follows a claim
+that moved the item out of `ready`.
 
 Writes are lossless: only the keys a command touches are rewritten. Other
 keys, their order, comments and formatting stay byte for byte, so hand
 edits and keys from other tools survive.
 
-A claim is `claimant` plus optional `claim_until`. While it is unexpired,
-writes by another actor fail unless `--force`; `answer` always goes
-through. A claim without `claim_until` never expires.
+A claim is `claimant` plus optional `claim_until`. `work claim` expires
+after 4h by default; `--for 2d` picks another span and `--for 0` claims
+with no expiry (no `claim_until`, never expires). While a claim is
+unexpired, writes by another actor fail unless `--force`; `answer` always
+goes through. Claiming an item you already hold warns on stderr and
+renews the expiry. Claiming a `ready` item makes it `active` and records
+`pre_claim_status: ready`; `release` then puts it back to `ready`. An item
+claimed from any other status, or whose status moved on while claimed
+(blocked, done, cancelled), keeps its status on release.
 
 ## config.yaml
 

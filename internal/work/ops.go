@@ -33,15 +33,24 @@ func (s *Store) Done(id, result string, w Write) (*Item, error) {
 
 // Claim makes actor the item's claimant. It fails while someone else holds
 // an unexpired claim. ttl 0 claims with no expiry. A ready item becomes
-// active.
-func (s *Store) Claim(id, actor string, ttl time.Duration, w Write) (*Item, error) {
+// active and remembers "ready" in pre_claim_status, so Release can put it
+// back; a claim on an item in any other status leaves the status (and any
+// pre_claim_status an earlier claim recorded) alone, so renewing or taking
+// over a claim never loses where the item started. renewed reports that
+// actor already held an unexpired claim and this call only reset its expiry.
+func (s *Store) Claim(id, actor string, ttl time.Duration, w Write) (it *Item, renewed bool, err error) {
 	if actor == "" {
-		return nil, errors.New("claim needs an actor: --actor or WORK_ACTOR")
+		return nil, false, errors.New("claim needs an actor: --actor or WORK_ACTOR")
 	}
 	w.Actor = actor
-	return s.Update(id, w, func(it *Item, _ Config, _ string) error {
+	it, err = s.Update(id, w, func(it *Item, _ Config, _ string) error {
 		if !it.Open() {
 			return fmt.Errorf("%s is %s", id, it.Status())
+		}
+		holder := it.Get("claimant")
+		renewed = holder == actor && claimLive(it, s.now())
+		if holder == "" {
+			it.Doc.Delete("pre_claim_status") // stale: no claim it belongs to
 		}
 		it.Doc.Set("claimant", actor)
 		if ttl > 0 {
@@ -50,13 +59,23 @@ func (s *Store) Claim(id, actor string, ttl time.Duration, w Write) (*Item, erro
 			it.Doc.Delete("claim_until")
 		}
 		if it.Status() == "ready" {
+			it.Doc.Set("pre_claim_status", "ready")
 			it.Doc.Set("status", "active")
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, false, err
+	}
+	return it, renewed, nil
 }
 
-// Release clears the claim. Only the claimant may release, unless forced.
+// Release clears the claim and restores the status the item had before it
+// was claimed, when the claim recorded one in pre_claim_status and the item
+// is still in the active state the claim put it in. An item whose status
+// moved on while claimed (blocked on an ask, done, cancelled) keeps that
+// status; releasing must not resurrect or unblock it. Only the claimant may
+// release, unless forced.
 func (s *Store) Release(id string, w Write) (*Item, error) {
 	return s.Update(id, w, func(it *Item, _ Config, _ string) error {
 		holder := it.Get("claimant")
@@ -66,8 +85,13 @@ func (s *Store) Release(id string, w Write) (*Item, error) {
 		if !w.Force && holder != w.Actor {
 			return fmt.Errorf("%w: %s holds %s; release as %s or use --force", ErrClaimed, holder, id, holder)
 		}
+		prev := it.Get("pre_claim_status")
 		it.Doc.Delete("claimant")
 		it.Doc.Delete("claim_until")
+		it.Doc.Delete("pre_claim_status")
+		if prev != "" && it.Status() == "active" && IsOpen(prev) {
+			it.Doc.Set("status", prev)
+		}
 		return nil
 	})
 }

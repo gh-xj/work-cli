@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `work claim` now expires after 4h by default instead of never; pass
+  `--for 0` for a claim with no expiry, or `--for <duration>` as before.
+- Claiming an item you already hold warns on stderr and renews the expiry.
+- `work release` restores the status the item had before it was claimed: a
+  `ready` item claimed into `active` goes back to `ready`. The pre-claim
+  status is recorded in the managed `pre_claim_status` key; an item whose
+  status moved on while claimed (blocked, done, cancelled) keeps it.
+- An expired claim does not move the item back to `ready` or any other
+  status on its own: `claim`/`release` are still the only paths that change
+  status (see `docs/invariants.md` INV-7), so the item stays `active` with
+  its stale `claimant` and `claim_until` on disk until someone claims it
+  (anyone may, without `--force`), releases it with `--force`, or a hand
+  edit clears `claimant`. Since that means it no longer shows under the
+  `ready` view, `work ls` now marks a claimant whose `claim_until` has
+  passed with `(expired)` so it doesn't read as live work; `work check`
+  already warned about this. `--json` output is unchanged — a caller
+  compares `claim_until` itself.
+
 ## v0.4.0 — 2026-12-15 (breaking)
 
 Store rewrite: lossless writes, declared fields, claims on the item.

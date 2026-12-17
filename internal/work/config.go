@@ -100,7 +100,7 @@ var coreFields = map[string]Field{
 // managedFields are written by the CLI only; `set` refuses them.
 var managedFields = map[string]bool{
 	"schema_version": true, "id": true, "created_at": true, "updated_at": true, "updated_by": true,
-	"completed_at": true, "blocked_since": true, "answers": true,
+	"completed_at": true, "blocked_since": true, "answers": true, "pre_claim_status": true,
 }
 
 // listAliases lets `link+=x` and `label+=x` stand for links and labels.

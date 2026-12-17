@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // These tests drive the CLI end to end through execWriters against a store
@@ -254,8 +255,8 @@ func TestClaimBlocksOthersUnlessForced(t *testing.T) {
 
 	mustRun(t, store, "--actor", "bob", "claim", "W-0001")
 	mustRun(t, store, "--actor", "bob", "release", "W-0001")
-	if it := showItem(t, store, "W-0001"); it["claimant"] != nil || it["claim_until"] != nil {
-		t.Fatalf("release left a claim: %v", it)
+	if it := showItem(t, store, "W-0001"); it["claimant"] != nil || it["claim_until"] != nil || it["status"] != "ready" {
+		t.Fatalf("release left a claim or did not restore ready: %v", it)
 	}
 	mustFail(t, store, "--actor", "bob", "release", "W-0001") // not claimed
 }
@@ -643,5 +644,127 @@ func TestUsageErrorExitCode(t *testing.T) {
 	}
 	if r := run(t, store, "show", "nope"); r.code != 1 || !strings.Contains(r.stderr, "bad id") {
 		t.Fatalf("bad id: %+v", r)
+	}
+}
+
+func TestClaimDefaultsToFourHours(t *testing.T) {
+	store := newStore(t)
+	mustRun(t, store, "new", "Default ttl")
+	mustRun(t, store, "new", "No expiry")
+	mustRun(t, store, "new", "Bad ttl")
+
+	before := time.Now()
+	r := mustRun(t, store, "--actor", "alice", "claim", "W-0001")
+	if r.stderr != "" {
+		t.Fatalf("first claim warned: %q", r.stderr)
+	}
+	it := showItem(t, store, "W-0001")
+	until, err := time.Parse(time.RFC3339, it["claim_until"].(string))
+	if err != nil {
+		t.Fatalf("claim_until = %v: %v", it["claim_until"], err)
+	}
+	if d := until.Sub(before); d < 4*time.Hour-time.Minute || d > 4*time.Hour+time.Minute {
+		t.Fatalf("default claim_until is %s after the claim, want about 4h", d)
+	}
+	if it["status"] != "active" || it["pre_claim_status"] != "ready" {
+		t.Fatalf("after claim: %v", it)
+	}
+
+	// --for 0 is the explicit no-expiry claim.
+	mustRun(t, store, "--actor", "alice", "claim", "W-0002", "--for", "0")
+	if it := showItem(t, store, "W-0002"); it["claimant"] != "alice" || it["claim_until"] != nil {
+		t.Fatalf("--for 0 claim: %v", it)
+	}
+
+	mustFail(t, store, "--actor", "alice", "claim", "W-0003", "--for", "-1h")
+	mustFail(t, store, "--actor", "alice", "claim", "W-0003", "--for", "soon")
+
+	// The help documents the default and the --for 0 escape hatch.
+	help := run(t, store, "claim", "--help")
+	if h := help.stdout + help.stderr; !strings.Contains(h, `--for="4h"`) || !strings.Contains(h, "never expires") {
+		t.Fatalf("claim --help does not document --for 0:\n%s%s", help.stdout, help.stderr)
+	}
+}
+
+func TestClaimRenewalWarnsAndReleaseRestores(t *testing.T) {
+	store := newStore(t)
+	mustRun(t, store, "new", "Renew me")
+
+	mustRun(t, store, "--actor", "alice", "claim", "W-0001")
+	r := mustRun(t, store, "--actor", "alice", "claim", "W-0001")
+	if !strings.Contains(r.stderr, "warning: alice already holds W-0001") ||
+		!strings.Contains(r.stderr, "claim renewed until") {
+		t.Fatalf("renewal stderr = %q", r.stderr)
+	}
+	if it := showItem(t, store, "W-0001"); it["status"] != "active" || it["pre_claim_status"] != "ready" {
+		t.Fatalf("after renewal: %v", it)
+	}
+
+	// Renewing with --for 0 drops the expiry and says so.
+	r = mustRun(t, store, "--actor", "alice", "claim", "W-0001", "--for", "0")
+	if !strings.Contains(r.stderr, "already holds") || !strings.Contains(r.stderr, "no expiry") {
+		t.Fatalf("renewal --for 0 stderr = %q", r.stderr)
+	}
+	if it := showItem(t, store, "W-0001"); it["claim_until"] != nil {
+		t.Fatalf("renewal --for 0 left claim_until: %v", it)
+	}
+
+	// Release returns the item to ready, and the next claim is no renewal.
+	mustRun(t, store, "--actor", "alice", "release", "W-0001")
+	if it := showItem(t, store, "W-0001"); it["status"] != "ready" || it["pre_claim_status"] != nil {
+		t.Fatalf("after release: %v", it)
+	}
+	if r := mustRun(t, store, "--actor", "bob", "claim", "W-0001"); r.stderr != "" {
+		t.Fatalf("fresh claim warned: %q", r.stderr)
+	}
+
+	// Releasing while blocked on an ask keeps the item blocked.
+	mustRun(t, store, "--actor", "bob", "ask", "W-0001", "Merge now?", "--to", "owner")
+	mustRun(t, store, "--actor", "bob", "release", "W-0001")
+	if it := showItem(t, store, "W-0001"); it["status"] != "blocked" || it["claimant"] != nil {
+		t.Fatalf("release while blocked: %v", it)
+	}
+}
+
+// An expired claim leaves the item active (not silently returned to ready,
+// not silently hidden): it stays out of the ready view, but ls flags the
+// stale claimant instead of looking like a live one, and anyone can take it
+// over without --force.
+func TestExpiredClaimStaysVisibleInLs(t *testing.T) {
+	store := newStore(t)
+	mustRun(t, store, "new", "Stuck", "claimant=bob", "claim_until=2000-01-01T00:00:00Z")
+
+	if it := showItem(t, store, "W-0001"); it["status"] != "ready" {
+		t.Fatalf("new with claimant set: %v", it)
+	}
+	// Claim moves it to active with the expired claim recorded, same as a
+	// claim that later expired.
+	mustRun(t, store, "set", "W-0001", "status=active")
+
+	r := mustRun(t, store, "ls")
+	if !strings.Contains(r.stdout, "bob (expired)") {
+		t.Fatalf("ls does not flag the expired claim: %q", r.stdout)
+	}
+
+	// The ready view does not resurrect it...
+	r = mustRun(t, store, "view", "ready")
+	if strings.Contains(r.stdout, "W-0001") {
+		t.Fatalf("expired-claim item appeared in the ready view: %q", r.stdout)
+	}
+	// ...but it is not stuck: anyone can claim it without --force.
+	if r := mustRun(t, store, "--actor", "carol", "claim", "W-0001"); r.stderr != "" {
+		t.Fatalf("claim over expired claim warned: %q", r.stderr)
+	}
+	if it := showItem(t, store, "W-0001"); it["claimant"] != "carol" {
+		t.Fatalf("takeover: %v", it)
+	}
+
+	// ls --json is unchanged by the flag: it reports the raw claim_until for
+	// a caller to judge for itself.
+	store2 := newStore(t)
+	mustRun(t, store2, "new", "y", "claimant=bob", "claim_until=2000-01-01T00:00:00Z")
+	rj := mustRun(t, store2, "--json", "ls")
+	if strings.Contains(rj.stdout, "expired") {
+		t.Fatalf("ls --json should not add the display marker: %q", rj.stdout)
 	}
 }
