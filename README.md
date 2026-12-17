@@ -293,8 +293,13 @@ board:
   title: Team board
   waiting: [blocked_on=owner]           # top section
   waiting_label: Waiting on you
-  group_by: epic
+  group_by: epic                        # or a fallback list: [mvp, epic]
   first: [api]                          # group keys shown before the rest
+  # only: [api, web]                    # render just these groups, in this order (wins over first)
+  # stages:                             # derived display-only "stage", first match wins
+  #   - {name: Blocked, when: ["status=blocked"]}
+  #   - {name: Going, when: ["status=active"]}
+  #   - {name: Later, when: []}         # empty when = catch-all
   columns: [id, status, claimant, next]
   stale_days: 3
   done_days: 7
@@ -305,6 +310,50 @@ board:
 With `board.auto: true`, `new`, `set`, `done`, `claim`, `release`, `ask`,
 `answer` and `migrate` re-render the board after writing. A failed
 render is reported on stderr and does not fail the write.
+
+`board.stages` derives a display-only `stage` for the board. Stage is
+computed while the board renders and never written to an item. Only the
+board and `check` (the `fields.stage` conflict, a bad stage filter, and the
+unmatched-items warning) see it; a stage config error never stops other
+commands from loading the store; `ls`, `view`, `show`, claims and `--json`
+output do not. A store with no `board.stages` renders as before, and removing
+the key is the whole rollback: no migration, no format change.
+
+Two stores may name the same underlying fields differently and declare
+different stages.
+
+`board.stages` is an ordered list of `{name, when}`; `when` takes the filters
+of `ls -w`, and an empty or absent `when` matches everything left. The first
+stage an item matches wins. Quote a filter that YAML would misread (one
+holding `: `, `#`, or starting with `!`, `*`, `&`, `[`, `{`). An item
+matching no stage shows as `unmatched`, last, and `work check` warns with the
+count; it is never dropped. Declaring a `stage` field under `fields:` as well,
+or a stage filter that does not parse, fails `check` and `work board` (naming
+both keys, or the stage); `ls`, `view`, `set` and the rest keep working, and
+`board.auto` reports `board not refreshed` without failing the write.
+
+**Declaring stages changes the layout.** With `board.stages` non-empty, the
+group sections hold all items (open, done and cancelled), whatever `group_by`
+is, and the bottom done list is dropped, since done items already sit in their
+groups (`only` may exclude some on purpose). `unmatched` and the `check`
+warning count all items that match no stage. Cards still head their group as
+open items. Without `board.stages` the board is exactly the v0.7.0 layout
+(open-only groups plus the done list), even with `only` or a list `group_by`;
+removing `board.stages` restores it.
+
+`stage` works in `board.columns` (shows the stage name) and in `group_by`.
+
+`board.group_by` is one field name or a list: an item's group is the first
+non-empty value among the listed fields, so `[mvp, epic]` groups by `mvp`
+and falls back to `epic`. `group_by: stage` (alone) lists sections in
+declaration order, `unmatched` last; in a list, stage keys sort like any
+other. An item with no value in any listed field goes in the ungrouped
+section as before.
+
+`board.only` is a list of group keys: only those sections render, in that
+order. Items in other groups are not shown on the board (the counts and the
+waiting section are unaffected), and a listed key with no items renders no
+section. If `board.first` is also set, `only` wins and `first` is ignored.
 
 `set`, `new` and `check` validate against this file; a write that breaks a
 field type or a rule is refused.

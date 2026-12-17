@@ -821,3 +821,69 @@ func TestConcurrentCreatesGetDistinctIDs(t *testing.T) {
 	}
 	mustRun(t, store, "check")
 }
+
+const stageConfig = `version: 2
+fields:
+  gate: {type: line}
+board:
+  group_by: stage
+  columns: [id, stage]
+  stages:
+    - {name: waiting-on-you, when: ["blocked_on=owner"]}
+    - {name: going, when: ["status=active"]}
+`
+
+func TestBoardStagesAreDisplayOnly(t *testing.T) {
+	store := newStore(t)
+	writeFile(t, filepath.Join(store, "config.yaml"), stageConfig)
+	mustRun(t, store, "new", "Active one", "status=active")
+	mustRun(t, store, "new", "Idle one")
+	before := readFile(t, filepath.Join(store, "items", "W-0001.yaml"))
+	html := mustRun(t, store, "board", "-o", "-").stdout
+	for _, want := range []string{"<h2>going (1)</h2>", "<h2>unmatched (1)</h2>", "<td>going</td>"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("board lacks %q:\n%s", want, html)
+		}
+	}
+	if readFile(t, filepath.Join(store, "items", "W-0001.yaml")) != before {
+		t.Error("rendering the board changed an item file")
+	}
+	for _, args := range [][]string{{"--json", "ls"}, {"--json", "show", "W-0001"}} {
+		if out := mustRun(t, store, args...).stdout; strings.Contains(out, "stage") {
+			t.Errorf("%v exposes stage:\n%s", args, out)
+		}
+	}
+	chk := mustRun(t, store, "check").stdout
+	if !strings.Contains(chk, "warning:") || !strings.Contains(chk, "1 items match no stage") {
+		t.Errorf("check = %q", chk)
+	}
+}
+
+func TestStageConflictOnlyFailsCheckAndBoard(t *testing.T) {
+	store := newStore(t)
+	writeFile(t, filepath.Join(store, "config.yaml"), "version: 2\nfields:\n  stage: {type: line}\nboard:\n  auto: true\n  stages:\n    - {name: a, when: []}\n")
+	mustRun(t, store, "new", "one")
+	out := mustRun(t, store, "--json", "ls").stdout
+	if strings.Contains(out, `"stage"`) {
+		t.Errorf("ls exposes stage: %s", out)
+	}
+	mustRun(t, store, "set", "W-0001", "status=active") // board.auto must not fail the write
+	for _, cmd := range []string{"check", "board"} {
+		r := mustFail(t, store, cmd)
+		if !strings.Contains(r.stderr+r.stdout, "fields.stage") || !strings.Contains(r.stderr+r.stdout, "board.stages") {
+			t.Errorf("%s error = %q %q", cmd, r.stdout, r.stderr)
+		}
+	}
+}
+
+func TestStageBadFilterOnlyFailsCheckAndBoard(t *testing.T) {
+	store := newStore(t)
+	writeFile(t, filepath.Join(store, "config.yaml"), "version: 2\nboard:\n  stages:\n    - {name: oops, when: [\"???\"]}\n")
+	mustRun(t, store, "ls")
+	for _, cmd := range []string{"check", "board"} {
+		r := mustFail(t, store, cmd)
+		if !strings.Contains(r.stderr+r.stdout, "oops") {
+			t.Errorf("%s output = %q %q", cmd, r.stdout, r.stderr)
+		}
+	}
+}

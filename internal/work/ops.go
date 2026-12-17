@@ -236,6 +236,11 @@ func (s *Store) Check() ([]Problem, error) {
 			}
 		}
 	}
+	if err := cfg.StageError(); err != nil {
+		out = append(out, Problem{Path: s.configPath(), Message: err.Error()})
+	} else if n := cfg.UnmatchedCount(items); n > 0 {
+		out = append(out, Problem{Path: s.configPath(), Message: fmt.Sprintf("board.stages: %d items match no stage and show as %s", n, UnmatchedStage), Warning: true})
+	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil
 }

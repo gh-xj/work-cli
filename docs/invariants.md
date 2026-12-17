@@ -169,3 +169,17 @@ writer and opens with `O_APPEND`; `History` is called only from
 *Companion docs: [`core-belief.md`](core-belief.md) for identity,
 [`anti-patterns.md`](anti-patterns.md) for refusals,
 [`AGENTS.md`](../AGENTS.md) for engineering style.*
+
+---
+
+## INV-14 &nbsp; Board stages are display-only
+
+`board.stages` derives `stage` while the board renders. It is never written to
+an item, and `ls`, `view`, `show`, claims and `--json` do not expose it.
+Declaring stages switches the board's group sections to all items and replaces
+the done list; removing `board.stages` restores the v0.7.0 layout. A stage
+config error fails only `work check` and `work board`, never config loading.
+
+**Verify** &nbsp; `TestBoardStagesAreDisplayOnly` in
+`internal/workcli/cli_test.go`; `stageOf` in `internal/work/stages.go` is
+called only from `board.go` and `UnmatchedCount`.

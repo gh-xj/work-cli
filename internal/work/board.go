@@ -75,6 +75,12 @@ func RenderBoard(cfg Config, items []*Item, now time.Time) []byte {
 	waitFilter := parse("waiting", b.Waiting, defaultWaiting)
 	cardFilter := parse("card", b.Card, nil)
 
+	stages, err := parseStages(b.Stages)
+	if err != nil {
+		warnings = append(warnings, fmt.Sprintf("board.%v", err))
+		stages = nil
+	}
+
 	var open, done []*Item
 	for _, it := range items {
 		if it.Open() {
@@ -127,8 +133,14 @@ func RenderBoard(cfg Config, items []*Item, now time.Time) []byte {
 	w.WriteString("</div>\n")
 
 	writeWaiting(&w, cfg, waitLabel, waiting, now)
-	writeGroups(&w, cfg, open, cardFilter, columns, staleDays, now)
-	writeDone(&w, cfg, done, doneDays, now)
+	if len(stages) > 0 {
+		// Stages partition every item, so the groups carry done and
+		// cancelled too and the done list would only repeat them.
+		writeGroups(&w, cfg, stages, items, cardFilter, columns, staleDays, now)
+	} else {
+		writeGroups(&w, cfg, stages, open, cardFilter, columns, staleDays, now)
+		writeDone(&w, cfg, done, doneDays, now)
+	}
 
 	w.WriteString("</body></html>\n")
 	return []byte(w.String())
@@ -164,13 +176,34 @@ type boardGroup struct {
 	rows []*Item
 }
 
-func writeGroups(w *strings.Builder, cfg Config, open []*Item, cardFilter []Filter, columns []string, staleDays int, now time.Time) {
-	groupBy := cfg.Board.GroupBy
+func writeGroups(w *strings.Builder, cfg Config, stages []stageParsed, pop []*Item, cardFilter []Filter, columns []string, staleDays int, now time.Time) {
+	fields := cfg.Board.groupFields()
+	groupBy := ""
+	if len(fields) > 0 {
+		groupBy = fields[0]
+	}
+	// group_by: stage alone lists sections in declaration order.
+	byStage := len(stages) > 0 && len(fields) == 1 && fields[0] == StageKey
+	stageRank := map[string]int{UnmatchedStage: len(stages)}
+	for i, s := range stages {
+		stageRank[s.name] = i
+	}
+	// An item's group key is the first non-empty value among the fields.
 	keyOf := func(it *Item) string {
-		if groupBy == "" {
-			return ""
+		for _, f := range fields {
+			if f == StageKey && len(stages) > 0 {
+				name, _ := stageOf(stages, it)
+				return name
+			}
+			if k := strings.Join(it.Doc.List(f), ", "); k != "" {
+				return k
+			}
 		}
-		return strings.Join(it.Doc.List(groupBy), ", ")
+		return ""
+	}
+	only := map[string]bool{}
+	for _, k := range cfg.Board.Only {
+		only[k] = true
 	}
 
 	// Card items: open items matching the card filter. A card heads the
@@ -179,8 +212,8 @@ func writeGroups(w *strings.Builder, cfg Config, open []*Item, cardFilter []Filt
 	var cards []*Item
 	isCard := map[*Item]bool{}
 	if groupBy != "" && len(cardFilter) > 0 {
-		for _, it := range open {
-			if MatchAll(it, cardFilter) {
+		for _, it := range pop {
+			if it.Open() && MatchAll(it, cardFilter) {
 				cards = append(cards, it)
 				isCard[it] = true
 			}
@@ -196,8 +229,11 @@ func writeGroups(w *strings.Builder, cfg Config, open []*Item, cardFilter []Filt
 		}
 		return g
 	}
-	for _, it := range open {
+	for _, it := range pop {
 		if !isCard[it] {
+			if len(only) > 0 && !only[keyOf(it)] {
+				continue
+			}
 			g := get(keyOf(it))
 			g.rows = append(g.rows, it)
 		}
@@ -217,6 +253,9 @@ func writeGroups(w *strings.Builder, cfg Config, open []*Item, cardFilter []Filt
 		if claimed {
 			continue
 		}
+		if len(only) > 0 && !only[keyOf(c)] {
+			continue
+		}
 		if g := get(keyOf(c)); g.card == nil {
 			g.card = c
 		}
@@ -227,7 +266,11 @@ func writeGroups(w *strings.Builder, cfg Config, open []*Item, cardFilter []Filt
 		order = append(order, k)
 	}
 	rank := map[string]int{}
-	for i, k := range cfg.Board.First {
+	first := cfg.Board.First
+	if len(only) > 0 {
+		first = cfg.Board.Only // only fixes the order and wins over first
+	}
+	for i, k := range first {
 		if _, ok := rank[k]; !ok {
 			rank[k] = i
 		}
@@ -241,6 +284,8 @@ func writeGroups(w *strings.Builder, cfg Config, open []*Item, cardFilter []Filt
 			return ra < rb
 		case aFirst != bFirst:
 			return aFirst
+		case byStage:
+			return stageRank[a] < stageRank[b]
 		case (a == "") != (b == ""):
 			return b == "" // the ungrouped bucket goes last
 		}
@@ -260,9 +305,19 @@ func writeGroups(w *strings.Builder, cfg Config, open []*Item, cardFilter []Filt
 			case g.card != nil && g.card.ID == k:
 				heading = g.card.Get("title")
 			case k == "":
-				heading = "No " + cfg.FieldLabel(groupBy)
+				labels := make([]string, len(fields))
+				for i, f := range fields {
+					labels[i] = cfg.FieldLabel(f)
+				}
+				heading = "No " + strings.Join(labels, " / ")
 			default:
-				heading = cfg.ValueLabel(groupBy, k)
+				heading = k
+				for _, f := range fields {
+					if l := cfg.ValueLabel(f, k); l != k {
+						heading = l
+						break
+					}
+				}
 			}
 		}
 		fmt.Fprintf(w, "<section><h2>%s (%d)</h2>", esc(heading), len(g.rows))
@@ -294,7 +349,7 @@ func writeGroups(w *strings.Builder, cfg Config, open []*Item, cardFilter []Filt
 		}
 		w.WriteString("<th>updated</th></tr>\n")
 		for _, it := range g.rows {
-			writeRow(w, cfg, it, columns, staleDays, now)
+			writeRow(w, cfg, stages, it, columns, staleDays, now)
 		}
 		w.WriteString("</table></section>\n")
 	}
@@ -334,7 +389,7 @@ func nameCell(it *Item, prefix string) string {
 	return fmt.Sprintf(`<td class="id" id="%s%s"><a class="id" href="#%s%s">%s</a></td>`, prefix, id, prefix, id, id)
 }
 
-func writeRow(w *strings.Builder, cfg Config, it *Item, columns []string, staleDays int, now time.Time) {
+func writeRow(w *strings.Builder, cfg Config, stages []stageParsed, it *Item, columns []string, staleDays int, now time.Time) {
 	w.WriteString("<tr>")
 	for _, col := range columns {
 		switch col {
@@ -355,6 +410,14 @@ func writeRow(w *strings.Builder, cfg Config, it *Item, columns []string, staleD
 		case "status":
 			s := it.Status()
 			fmt.Fprintf(w, `<td class="n"><span class="chip s-%s">%s</span></td>`, esc(s), esc(cfg.StatusLabel(s)))
+		case StageKey:
+			if len(stages) == 0 {
+				vals := it.Doc.List(col)
+				fmt.Fprintf(w, "<td>%s</td>", esc(strings.Join(vals, ", ")))
+				break
+			}
+			name, _ := stageOf(stages, it)
+			fmt.Fprintf(w, "<td>%s</td>", esc(name))
 		case "links":
 			fmt.Fprintf(w, "<td>%s</td>", linksHTML(it.Doc.List("links")))
 		default:

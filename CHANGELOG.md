@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.8.0 — 2026-12-16
+
+### Added
+
+- `board.stages`: an ordered list of `{name, when: [filters]}` that derives a
+  display-only `stage` for the board. First match wins; an empty `when`
+  matches everything left. `stage` works in `board.columns` and as
+  `group_by: stage` (sections in declaration order). It is computed at render
+  time, never written to an item, and invisible to `ls`, `view`, `show`,
+  claims and `--json`.
+- Declaring `board.stages` switches the group sections to all items (open,
+  done, cancelled), whatever `group_by` is, and replaces the bottom done
+  list. Without stages the board is unchanged from v0.7.0.
+- Items matching no stage render in a final `unmatched` section; `work check`
+  warns with their count.
+- `board.group_by` accepts a list (`[mvp, epic]`): the first non-empty value
+  wins. A single field name works as before.
+- `board.only`: render just the listed groups, in that order. It wins over
+  `board.first`.
+
+### Changed
+
+- `work check` and `work board` fail when `fields.stage` and `board.stages`
+  are both declared, or when a stage filter does not parse (the error names
+  the stage). Loading the config never fails on stages, so every other
+  command keeps working; `board.auto` reports `board not refreshed` and does
+  not fail the write.
+
+No store format change and no migration; remove `board.stages` / `board.only`
+to roll back.
+
 ## v0.7.0 — 2026-12-16
 
 ### Changed
