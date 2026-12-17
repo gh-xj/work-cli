@@ -30,6 +30,7 @@ type CLI struct {
 	Verbose     bool             `short:"v" help:"enable debug logs"`
 	NoColor     bool             `name:"no-color" help:"disable colorized output"`
 	JSON        bool             `help:"emit machine-readable JSON output"`
+	Fields      string           `help:"with --json, keep only these item keys, e.g. id,status,deadline (missing keys are null)"`
 	Store       string           `help:"path to the work store" default:".work" env:"WORK_STORE"`
 	Actor       string           `help:"who is acting; recorded as updated_by and used by claim" env:"WORK_ACTOR"`
 	VersionFlag kong.VersionFlag `name:"version" help:"print version and exit"`

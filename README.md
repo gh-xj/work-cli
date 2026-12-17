@@ -52,12 +52,16 @@ claims), `--json` (machine-readable output, every payload carries
 | `ls [-w filter]... [-a] [--cols a,b] [--from store]... [--sort keys] [--limit n]` | list open items (`-a` includes done and cancelled); `--sort deadline,priority:desc` (or `--sort=-deadline`) orders by value, empty last |
 | `view [name] [--sort keys] [--limit n]` | run a named view; without a name, list views |
 | `show <id>` | print the file as it is (`--json`: every key) |
-| `brief <id>` | Markdown hand-off: the item, its parent chain, open children, links, the raw file |
+| `brief <id> [--compact]` | Markdown hand-off: the item, its parent chain, open children, links, the raw file; `--compact` drops the raw file and shrinks parents to one line |
 | `check` | validate every file against `config.yaml`; expired claims are warnings |
 | `board [-o path\|-]` | render a static HTML board |
 | `migrate [--dry-run]` | bring a store written by an older version up to date |
 | `version` | build metadata |
 | `capabilities` | self-description: name, version, global flags, every command with its args and flags; `--json` for machine-readable output, no store needed |
+
+`--json --fields id,status,deadline` (global) keeps only those keys of each
+item in `ls`, `view`, `show` and write results; a key an item lacks is
+`null`. It needs `--json`; plain output takes `--cols`.
 
 `set`, `done`, `claim` and `release` accept `--force` to write over someone
 else's unexpired claim.

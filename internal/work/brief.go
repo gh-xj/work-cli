@@ -10,7 +10,11 @@ import (
 // or a person: the item file verbatim, its parent chain (title, status,
 // next, description) and its open children. Nothing is summarised, so the
 // reader gets the same facts the store holds.
-func Brief(s *Store, id string) (string, error) {
+//
+// compact trims it for a small context window: parents shrink to one line
+// each (title, status, next), the item's own description replaces the raw
+// file, and the file path is named instead of quoted.
+func Brief(s *Store, id string, compact bool) (string, error) {
 	it, err := s.Get(id)
 	if err != nil {
 		return "", err
@@ -64,6 +68,14 @@ func Brief(s *Store, id string) (string, error) {
 	if len(chain) > 0 {
 		b.WriteString("## Context\n\n")
 		for _, p := range chain {
+			if compact {
+				fmt.Fprintf(&b, "- %s %s (%s)", p.ID, p.Get("title"), cfg.StatusLabel(p.Status()))
+				if n := p.Get("next"); n != "" {
+					fmt.Fprintf(&b, " · next: %s", n)
+				}
+				b.WriteString("\n")
+				continue
+			}
 			fmt.Fprintf(&b, "### %s %s (%s)\n\n", p.ID, p.Get("title"), cfg.StatusLabel(p.Status()))
 			if n := p.Get("next"); n != "" {
 				fmt.Fprintf(&b, "Next: %s\n\n", n)
@@ -71,6 +83,9 @@ func Brief(s *Store, id string) (string, error) {
 			if d := strings.TrimSpace(p.Get("description")); d != "" {
 				b.WriteString(d + "\n\n")
 			}
+		}
+		if compact {
+			b.WriteString("\n")
 		}
 	}
 
@@ -101,6 +116,18 @@ func Brief(s *Store, id string) (string, error) {
 			fmt.Fprintf(&b, "- %s\n", l)
 		}
 		b.WriteString("\n")
+	}
+	if compact {
+		if d := strings.TrimSpace(it.Get("description")); d != "" {
+			b.WriteString("## Description\n\n" + d + "\n\n")
+		}
+		for _, k := range []string{"priority", "deadline", "next_run", "result"} {
+			if v := it.Get(k); v != "" {
+				fmt.Fprintf(&b, "%s: %s\n", k, v)
+			}
+		}
+		fmt.Fprintf(&b, "\nFile: %s\n", it.Path)
+		return b.String(), nil
 	}
 	fmt.Fprintf(&b, "## Item file (%s)\n\n```yaml\n%s", it.Path, raw)
 	if !strings.HasSuffix(string(raw), "\n") {

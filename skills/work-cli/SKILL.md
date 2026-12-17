@@ -170,6 +170,8 @@ work --json show W-0001                  # every key, as JSON
 work brief W-0001                        # hand-off summary for an agent
 work check                               # validate every file
 work --json ls --where status=blocked    # machine-readable listing
+work --json --fields id,status,deadline ls   # only those keys per item (missing = null)
+work brief W-0001 --compact              # short hand-off: no raw file, parents on one line
 ```
 
 - `work ls [-w|--where filter]... [-a|--all] [--cols a,b] [--from store]... [--sort keys] [--limit n]`
@@ -182,8 +184,11 @@ work --json ls --where status=blocked    # machine-readable listing
   `ready`, `active`, `blocked`, `done` and `all` are built in. Without a
   name it lists the views.
 - `work show <id>` prints the file unchanged; with `--json`, every key.
-- `work brief <id>` prints a Markdown hand-off: the item, its parent
-  chain, open children, links and the raw file.
+- `work brief <id> [--compact]` prints a Markdown hand-off: the item, its
+  parent chain, open children, links and the raw file; `--compact` drops
+  the raw file and shows each parent on one line, for small contexts.
+- `--fields a,b` (global, needs `--json`) projects each item to those
+  keys in `ls`, `view`, `show` and write results; absent keys are `null`.
 - `work check` validates every file against `config.yaml` and exits 1 on
   errors; expired claims are warnings.
 

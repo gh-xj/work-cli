@@ -166,8 +166,12 @@ func (c *AnswerCmd) Run(g *CLI) error {
 
 func (g *CLI) printItem(it *work.Item, plain string) error {
 	g.refreshBoard()
+	keys, err := g.fieldKeys()
+	if err != nil {
+		return err
+	}
 	if g.JSON {
-		return g.emit(map[string]any{"store": g.Store, "item": it.Map()})
+		return g.emit(map[string]any{"store": g.Store, "item": project(it.Map(), keys)})
 	}
 	if plain != "" {
 		_, err := fmt.Fprintln(g.stdout(), plain)
@@ -177,7 +181,7 @@ func (g *CLI) printItem(it *work.Item, plain string) error {
 	if sh := it.Get("short"); sh != "" {
 		name = sh + "\t" + it.ID
 	}
-	_, err := fmt.Fprintf(g.stdout(), "%s\t%s\t%s\n", name, it.Status(), it.Get("title"))
+	_, err = fmt.Fprintf(g.stdout(), "%s\t%s\t%s\n", name, it.Status(), it.Get("title"))
 	return err
 }
 
@@ -299,12 +303,16 @@ func (g *CLI) list(where []string, all bool, cols string, from []string, opts li
 			}
 		}
 	}
+	keys, err := g.fieldKeys()
+	if err != nil {
+		return err
+	}
 	if g.JSON {
 		out := make([]map[string]any, 0, len(rows))
 		for _, r := range rows {
 			m := r.item.Map()
 			m["id"] = r.prefix + r.item.ID
-			out = append(out, m)
+			out = append(out, project(m, keys))
 		}
 		if err := g.emit(map[string]any{"store": g.Store, "items": out}); err != nil {
 			return err
@@ -360,8 +368,12 @@ func (c *ShowCmd) Run(g *CLI) error {
 	if err != nil {
 		return err
 	}
+	keys, err := g.fieldKeys()
+	if err != nil {
+		return err
+	}
 	if g.JSON {
-		return g.emit(map[string]any{"store": g.Store, "item": it.Map()})
+		return g.emit(map[string]any{"store": g.Store, "item": project(it.Map(), keys)})
 	}
 	data, err := os.ReadFile(it.Path)
 	if err != nil {
@@ -372,11 +384,12 @@ func (c *ShowCmd) Run(g *CLI) error {
 }
 
 type BriefCmd struct {
-	ID string `arg:"" help:"item id"`
+	ID      string `arg:"" help:"item id"`
+	Compact bool   `help:"short form: parents on one line, no raw file (for small contexts)"`
 }
 
 func (c *BriefCmd) Run(g *CLI) error {
-	text, err := work.Brief(g.store(), c.ID)
+	text, err := work.Brief(g.store(), c.ID, c.Compact)
 	if err != nil {
 		return err
 	}
@@ -450,4 +463,35 @@ func (c *MigrateCmd) Run(g *CLI) error {
 	}
 	_, err = fmt.Fprintf(g.stdout(), "migrate: %s %d\n", verb, len(res.Changes))
 	return err
+}
+
+// fieldKeys parses --fields. It needs --json: the plain output has fixed
+// columns (see --cols for those).
+func (g *CLI) fieldKeys() ([]string, error) {
+	if g.Fields == "" {
+		return nil, nil
+	}
+	if !g.JSON {
+		return nil, appctx.NewExitError(appctx.ExitUsage, "--fields projects JSON output: add --json (plain output uses --cols)")
+	}
+	var keys []string
+	for _, k := range strings.Split(g.Fields, ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			keys = append(keys, k)
+		}
+	}
+	return keys, nil
+}
+
+// project keeps only keys of m, in the order given; a key the item lacks
+// comes out as null so every row has the same shape. No keys means all.
+func project(m map[string]any, keys []string) map[string]any {
+	if len(keys) == 0 {
+		return m
+	}
+	out := make(map[string]any, len(keys))
+	for _, k := range keys {
+		out[k] = m[k]
+	}
+	return out
 }
