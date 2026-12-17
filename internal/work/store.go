@@ -266,6 +266,7 @@ type Write struct {
 
 	Evidence []string // Done: entries added to the evidence list
 	IfMatch  *int     // Update: fail unless the item is still at this rev
+	Op       string   // name recorded in the event log; "set" when empty
 }
 
 // Create adds an item and returns it.
@@ -299,7 +300,10 @@ func (s *Store) Create(title string, w Write) (*Item, error) {
 			return fmt.Errorf("%s already exists", it.Path)
 		}
 		out = it
-		return s.save(it)
+		if err := s.save(it); err != nil {
+			return err
+		}
+		return s.logWrite("new", it, nil, w.Actor)
 	})
 	return out, err
 }
@@ -327,6 +331,7 @@ func (s *Store) Update(id string, w Write, fn func(it *Item, cfg Config, now str
 			}
 		}
 		before := fixedValues(it, cfg)
+		was := it.Map()
 		if fn != nil {
 			if err := fn(it, cfg, now); err != nil {
 				return err
@@ -346,7 +351,14 @@ func (s *Store) Update(id string, w Write, fn func(it *Item, cfg Config, now str
 			return err
 		}
 		out = it
-		return s.save(it)
+		if err := s.save(it); err != nil {
+			return err
+		}
+		op := w.Op
+		if op == "" {
+			op = "set"
+		}
+		return s.logWrite(op, it, was, w.Actor)
 	})
 	return out, err
 }

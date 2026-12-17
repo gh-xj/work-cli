@@ -53,6 +53,7 @@ claims), `--json` (machine-readable output, every payload carries
 | `view [name] [--sort keys] [--limit n]` | run a named view; without a name, list views |
 | `show <id>` | print the file as it is (`--json`: every key) |
 | `brief <id> [--compact]` | Markdown hand-off: the item, its parent chain, open children, links, the raw file; `--compact` drops the raw file and shrinks parents to one line |
+| `history <id> [--limit n]` | the logged changes of an item (`ts`, actor, op, summary) from `.work/events.jsonl` |
 | `check` | validate every file against `config.yaml`; expired claims are warnings |
 | `board [-o path\|-]` | render a static HTML board |
 | `migrate [--dry-run]` | bring a store written by an older version up to date |
@@ -65,6 +66,15 @@ item in `ls`, `view`, `show` and write results; a key an item lacks is
 
 `set`, `done`, `claim` and `release` accept `--force` to write over someone
 else's unexpired claim.
+
+### Event log
+
+Every write (`new`, `set`, `done`, `claim`, `release`, `ask`, `answer`,
+batch lines) appends one JSON line to `.work/events.jsonl`:
+`{"ts":"2026-12-16T09:00:00Z","actor":"alice","op":"set","id":"W-0003","summary":"next: a→b; labels +cli"}`.
+The log is append-only and informational: items stay the source of truth
+and nothing reads the log to decide state. `work history W-0003` prints an
+item's lines (`--json` for objects). Writes made before v0.6 are not in it.
 
 ### Revisions and concurrent writers
 

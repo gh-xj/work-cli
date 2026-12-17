@@ -103,6 +103,13 @@ Built-in fields include `priority`, `parent`, `evidence` (list) and
 `next_run` (time). `work done <id> "result" --evidence <url-or-commit>`
 (repeatable) appends to `evidence`.
 
+### History
+
+Every write appends a line to `.work/events.jsonl` (ts, actor, op, id,
+summary). `work history <id> [--limit n]` prints an item's changes, oldest
+first (`--json` for objects). It is a log, not state: read the item for
+the truth.
+
 ### Avoiding lost updates
 
 Each item has a managed `rev` that every write increments. When you read

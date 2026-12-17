@@ -16,6 +16,7 @@ import (
 // Done marks an item done and records a one-line result. A cancelled item
 // must be reopened with `set status=...` first.
 func (s *Store) Done(id, result string, w Write) (*Item, error) {
+	w.Op = "done"
 	return s.Update(id, w, func(it *Item, cfg Config, _ string) error {
 		if it.Status() == "cancelled" {
 			return fmt.Errorf("%s is cancelled: reopen it with `work set %s status=active` before done", id, id)
@@ -49,6 +50,7 @@ func (s *Store) Claim(id, actor string, ttl time.Duration, w Write) (it *Item, r
 		return nil, false, errors.New("claim needs an actor: --actor or WORK_ACTOR")
 	}
 	w.Actor = actor
+	w.Op = "claim"
 	it, err = s.Update(id, w, func(it *Item, _ Config, _ string) error {
 		if !it.Open() {
 			return fmt.Errorf("%s is %s", id, it.Status())
@@ -83,6 +85,7 @@ func (s *Store) Claim(id, actor string, ttl time.Duration, w Write) (it *Item, r
 // status; releasing must not resurrect or unblock it. Only the claimant may
 // release, unless forced.
 func (s *Store) Release(id string, w Write) (*Item, error) {
+	w.Op = "release"
 	return s.Update(id, w, func(it *Item, _ Config, _ string) error {
 		holder := it.Get("claimant")
 		if holder == "" {
@@ -111,6 +114,7 @@ func (s *Store) Ask(id, to, question string, options []string, w Write) (*Item, 
 	if to == "" {
 		to = "owner"
 	}
+	w.Op = "ask"
 	return s.Update(id, w, func(it *Item, _ Config, _ string) error {
 		if !it.Open() {
 			return fmt.Errorf("%s is %s", id, it.Status())
@@ -132,6 +136,7 @@ func (s *Store) Answer(id, answer string, w Write) (*Item, error) {
 		return nil, errors.New("answer needs text")
 	}
 	w.Force = true // the person asked answers whoever holds the claim
+	w.Op = "answer"
 	return s.Update(id, w, func(it *Item, _ Config, now string) error {
 		question := it.Get("ask")
 		if question == "" && it.Get("blocked_on") == "" {
