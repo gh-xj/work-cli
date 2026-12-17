@@ -543,3 +543,44 @@ func project(m map[string]any, keys []string) map[string]any {
 	}
 	return out
 }
+
+type HistoryCmd struct {
+	ID    string `arg:"" help:"item id (name:W-NNNN for a registered store)"`
+	Limit int    `help:"show only the most recent n events"`
+}
+
+func (c *HistoryCmd) Run(g *CLI) error {
+	st, id, err := g.target(c.ID)
+	if err != nil {
+		return err
+	}
+	if c.Limit < 0 {
+		return appctx.NewExitError(appctx.ExitUsage, "--limit must be 0 or more")
+	}
+	events, err := st.History(id)
+	if err != nil {
+		return err
+	}
+	if len(events) == 0 {
+		if _, err := st.Get(id); err != nil {
+			return err
+		}
+	}
+	if c.Limit > 0 && len(events) > c.Limit {
+		events = events[len(events)-c.Limit:]
+	}
+	if g.JSON {
+		if events == nil {
+			events = []work.Event{}
+		}
+		return g.emit(map[string]any{"store": st.Root(), "id": id, "events": events})
+	}
+	for _, ev := range events {
+		actor := ev.Actor
+		if actor == "" {
+			actor = "-"
+		}
+		fmt.Fprintf(g.stdout(), "%s\t%s\t%s\t%s\n", ev.TS, actor, ev.Op, ev.Summary)
+	}
+	return nil
+}

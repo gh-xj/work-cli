@@ -149,6 +149,20 @@ nothing.
 
 ---
 
+## INV-13 &nbsp; The event log is append-only and never read back for state
+
+Every `Create`/`Update` appends one JSON line (`ts`, `actor`, `op`, `id`,
+`summary`) to `.work/events.jsonl` while holding the store lock, after the
+item file is written. Only `work history` reads it; no command decides
+anything from it, so deleting it loses history but never state. It is a
+record like the items, not a cache (see ANTI-3).
+
+**Verify** &nbsp; `appendEvent` in `internal/work/events.go` is the only
+writer and opens with `O_APPEND`; `History` is called only from
+`HistoryCmd`.
+
+---
+
 *Companion docs: [`core-belief.md`](core-belief.md) for identity,
 [`anti-patterns.md`](anti-patterns.md) for refusals,
 [`AGENTS.md`](../AGENTS.md) for engineering style.*

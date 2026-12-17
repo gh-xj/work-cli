@@ -47,6 +47,7 @@ type CLI struct {
 	View         ViewCmd         `cmd:"" help:"list a named view from config.yaml (ready, active, blocked, done, all built in)"`
 	Show         ShowCmd         `cmd:"" help:"print an item file as it is"`
 	Brief        BriefCmd        `cmd:"" help:"print an item with its parents and links, ready to hand to an agent"`
+	History      HistoryCmd      `cmd:"" help:"print the logged changes of an item from .work/events.jsonl"`
 	Check        CheckCmd        `cmd:"" help:"validate every item against config.yaml"`
 	Board        BoardCmd        `cmd:"" help:"render the store as a static HTML board"`
 	Migrate      MigrateCmd      `cmd:"" help:"bring an older store to this version"`

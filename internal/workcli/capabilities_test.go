@@ -88,7 +88,7 @@ func TestCapabilitiesJSON(t *testing.T) {
 	commands := capabilityCommands(t, m)
 	wantCommands := []string{
 		"init", "new", "set", "done", "claim", "release", "ask", "answer",
-		"ls", "view", "show", "brief", "check", "board", "migrate",
+		"ls", "view", "show", "brief", "history", "check", "board", "migrate",
 		"version", "capabilities",
 	}
 	if len(commands) != len(wantCommands) {
