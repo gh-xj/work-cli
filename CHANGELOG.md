@@ -9,6 +9,13 @@
   Adopt `when: [status=done] require: [evidence!=]` or "active needs a
   claimant" on a store with old items without failing `check`.
 
+### Tests
+
+- `TestEveryWritePathLogsAnEvent`: every write path (`new`, `set`, `claim`,
+  `release`, `ask`, `answer`, `done`, both `--batch` modes) appends exactly one
+  event per item; reads append none. An empty `events.jsonl` means the items
+  predate v0.6, not a bypassed path.
+
 ## v0.8.0 — 2026-12-16
 
 ### Added
