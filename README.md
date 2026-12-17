@@ -32,7 +32,9 @@ work capabilities --json                    # command/flag surface of this binar
 work board                                  # static HTML page, .work/board.html
 ```
 
-Global flags: `--store PATH` (default `.work`, env `WORK_STORE`),
+Global flags: `--store PATH` (used verbatim; default `.work`, which in a
+linked git worktree means the main worktree's `.work`, see
+[One store per repository](#one-store-per-repository); env `WORK_STORE`),
 `--actor NAME` (env `WORK_ACTOR`; recorded as `updated_by`, used by
 claims), `--json` (machine-readable output, every payload carries
 `schema_version: "v2"`).
@@ -312,7 +314,7 @@ field type or a rule is refused.
 ```
 .work/
   config.yaml
-  .gitignore     # .lock, temp files, board.html
+  .gitignore     # .lock, .*.tmp, .W-*.id, board.html
   items/
     W-0001.yaml
 ```
@@ -320,6 +322,51 @@ field type or a rule is refused.
 Writes take an exclusive `flock` on `.work/.lock` and replace files
 atomically. A file that fails to parse is skipped and reported (exit 1);
 it never hides the other items.
+
+## One store per repository
+
+The store is state, not source, so there is one per repository, not one per
+checkout. `work` picks it like this:
+
+1. `--store PATH` or `$WORK_STORE`: used verbatim, git is not asked.
+2. Inside a linked `git worktree` (`git rev-parse --git-common-dir` is not
+   this checkout's own git dir): the **main worktree's** `.work`.
+3. Anywhere else (not a git repo, the main worktree itself, a bare repo, no
+   `git` on PATH): `.work` in the current directory, as before v0.7.
+
+When the path is redirected, every command prints one line on stderr,
+`work: store /repo/.work (shared by 3 worktrees)`. With `--json`, every
+payload gains `store_resolution` (`path`, `source` = `explicit`, `shared`
+or `local`, `reason` for local, `main_worktree`, `worktree`, `worktrees`);
+existing keys are unchanged. `work init` in a linked worktree initializes
+the main worktree's store and creates nothing in the linked one.
+`git worktree remove` never touches the store.
+
+**Escape hatch.** `store_scope: repo | worktree` in `config.yaml`
+(default `repo`). `worktree` gives each checkout its own `.work`, as in
+v0.6. The key has to be read before the store is chosen, so the checkout's
+own `.work/config.yaml` is consulted first; if it does not set the key (or
+does not exist), the main worktree's config decides. To opt a worktree out,
+put `store_scope: worktree` in its own `.work/config.yaml` (run `work init`
+there afterwards to create `items/`); to opt the whole repo out, set it in
+the main store.
+
+**Forked stores.** A linked worktree of an older checkout may still carry
+its own `.work/items`. When the store is shared, `work check` fails and
+lists the item ids that exist only in that copy (`forked store: ... has
+items W-0002, W-0003 ...`). Copy those files into the shared store (renumber
+on a collision) and delete the worktree's `.work`.
+
+**Concurrency.** No new mechanism: one store serves every worktree, and the
+store-wide `flock` on `.work/.lock` serializes writes across them. Ids,
+claims and `--if-match` revisions therefore agree between worktrees.
+
+**Git.** Do not commit `.work/` items from a worktree: the store is shared
+live, a branch-specific copy would diverge from it and look like a fork. `work init` writes
+`.work/.gitignore` for the artifacts the code creates (`.lock`,
+`.*.tmp` atomic-write temp files, `.W-*.id` id reservations,
+`board.html`); if you do not track the store, add `.work/` to the
+repository's own ignore file.
 
 ## Upgrading an older store
 

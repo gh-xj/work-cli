@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.7.0 — 2026-12-16
+
+### Changed
+
+- One store per repository: in a linked `git worktree` the store is the main
+  worktree's `.work` instead of a per-checkout copy, announced on stderr
+  (`work: store /repo/.work (shared by N worktrees)`). `--store` /
+  `$WORK_STORE`, non-git directories and the main worktree behave as in
+  v0.6. `work init` in a linked worktree initializes the main store.
+
+### Added
+
+- `store_scope: repo | worktree` in `config.yaml` (default `repo`);
+  `worktree` keeps one store per checkout.
+- `--json` payloads gain `store_resolution` (additive).
+- `work check` fails with `forked store` when a linked worktree has its own
+  `.work/items` holding ids the shared store lacks, and lists them.
+- README and skill document resolution, the escape hatch, fork repair,
+  cross-worktree concurrency and what to keep out of git. No store format
+  change.
+
 ## v0.6.0 — 2026-12-16
 
 ### Added

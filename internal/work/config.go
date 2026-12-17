@@ -62,6 +62,7 @@ type Board struct {
 // older versions kept) are ignored.
 type Config struct {
 	Version  int                 `yaml:"version"`
+	Scope    string              `yaml:"store_scope,omitempty"` // repo (default) | worktree; see ResolveStore
 	Fields   map[string]Field    `yaml:"fields,omitempty"`
 	Statuses map[string]string   `yaml:"statuses,omitempty"` // display names
 	Rules    []Rule              `yaml:"rules,omitempty"`
@@ -152,6 +153,9 @@ func LoadConfig(path string) (Config, error) {
 }
 
 func (c Config) validate() error {
+	if c.Scope != "" && c.Scope != ScopeRepo && c.Scope != ScopeWorktree {
+		return fmt.Errorf("config.yaml: store_scope %q must be %s or %s", c.Scope, ScopeRepo, ScopeWorktree)
+	}
 	for name, f := range c.Fields {
 		if managedFields[name] {
 			return fmt.Errorf("config.yaml: field %s is managed by work and cannot be declared", name)
