@@ -1,5 +1,42 @@
 # Changelog
 
+## v0.6.0 — 2026-12-16
+
+### Added
+
+- Field types `date` (YYYY-MM-DD) and `number` in `config.yaml`, checked by
+  `set`/`new`/`check`; filters `<`, `<=`, `>`, `>=` (numbers by value, dates
+  and timestamps by time); `--sort` (`deadline,priority:desc` or
+  `--sort=-deadline`) and `--limit` on `ls` and `view`. Existing `line` and
+  `text` fields behave as before.
+- Global `--fields id,status,deadline` projects `--json` items; `brief
+  --compact` for small contexts.
+- Core fields `evidence` (list), `next_run` (time) and `deadline` (date);
+  `done --evidence <x>` (repeatable). A store that declared any of these
+  itself keeps its own type.
+- Cross-store references: optional `stores:` registry in `config.yaml`;
+  `links` accept `store:W-NNNN`; every id-taking command accepts the
+  prefix; `check` warns about dangling cross-store links; `brief` resolves
+  them.
+- Concurrency: new ids are reserved with an `O_EXCL` placeholder file;
+  managed `rev` counter bumped on every write; `set --if-match <rev>` (and
+  `"if_match"` in `set --batch`) refuses a stale write.
+- Append-only event log `.work/events.jsonl` (ts, actor, op, id, summary)
+  and `work history <id> [--limit n]`.
+- Statuses `waiting` and `watch` (open states) with built-in views of the
+  same names, and `work view due [--days N]` for overdue and soon-due items.
+
+### Changed
+
+- INV-6 now lists seven statuses and ANTI-4 no longer names `waiting`; see
+  `docs/invariants.md`. INV-13 documents the event log.
+- Every write adds or updates a `rev:` line in the item file; files written
+  by v0.5.0 gain it on their next write and still pass `check` unchanged.
+- A store containing `status: waiting` or `watch` is rejected by `work`
+  older than v0.6.0.
+- The `--evidence` flag guard from v0.4 is lifted for `done` (a plain list
+  append, not the old typed record).
+
 ## v0.5.0 — 2026-12-16
 
 ### Added
