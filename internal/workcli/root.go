@@ -50,6 +50,7 @@ type CLI struct {
 	History      HistoryCmd      `cmd:"" help:"print the logged changes of an item from .work/events.jsonl"`
 	Check        CheckCmd        `cmd:"" help:"validate every item against config.yaml"`
 	Board        BoardCmd        `cmd:"" help:"render the store as a static HTML board"`
+	Stores       StoresCmd       `cmd:"" help:"list the stores registered under stores: in config.yaml, with counts"`
 	Migrate      MigrateCmd      `cmd:"" help:"bring an older store to this version"`
 	Version      VersionCmd      `cmd:"" help:"print build metadata"`
 	Capabilities CapabilitiesCmd `cmd:"" help:"print the command and flag surface (use --json for machine-readable output)"`

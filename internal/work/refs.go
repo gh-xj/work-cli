@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -111,4 +112,55 @@ func (s *Store) linkProblems(it *Item, opened map[string]*Store) []Problem {
 		}
 	}
 	return out
+}
+
+// StoreInfo describes one registered store for `work stores`.
+type StoreInfo struct {
+	Name      string         `json:"name"`
+	Path      string         `json:"path"`
+	Exists    bool           `json:"exists"`
+	Items     int            `json:"items"`
+	Status    map[string]int `json:"status"`
+	UpdatedAt string         `json:"updated_at,omitempty"` // newest updated_at of any item
+	Error     string         `json:"error,omitempty"`
+}
+
+// Stores summarises every store under stores: in config.yaml, by name. It
+// reads the registry and the item files each time; nothing is cached.
+func (s *Store) Stores() ([]StoreInfo, error) {
+	cfg, err := s.Config()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(cfg.Stores))
+	for n := range cfg.Stores {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	out := []StoreInfo{}
+	for _, n := range names {
+		other := New(s.resolveStorePath(cfg.Stores[n]))
+		info := StoreInfo{Name: n, Path: other.Root(), Status: map[string]int{}}
+		if _, err := os.Stat(other.configPath()); err != nil {
+			info.Error = "not initialized here (no config.yaml)"
+			out = append(out, info)
+			continue
+		}
+		info.Exists = true
+		items, bad, err := other.Items()
+		if err != nil {
+			info.Error = err.Error()
+		} else if len(bad) > 0 {
+			info.Error = fmt.Sprintf("%d unreadable item files", len(bad))
+		}
+		for _, it := range items {
+			info.Items++
+			info.Status[it.Status()]++
+			if u := it.Get("updated_at"); u > info.UpdatedAt {
+				info.UpdatedAt = u
+			}
+		}
+		out = append(out, info)
+	}
+	return out, nil
 }

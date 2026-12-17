@@ -256,6 +256,9 @@ Quote `<` and `>` in the shell: `work ls -w 'deadline<2026-12-23'`.
 Then `links` accept `finance:W-0007`, and show/set/done/claim/release/ask/
 answer/brief accept the same prefix (`work show finance:W-0007`,
 `work set finance:W-0007 next=x`); `ls --from finance` takes the name.
+`work stores [--json]` lists the registry: name, resolved path, item counts by
+status and newest `updated_at`; a path with no store here shows an error note.
+It reads only the registry, never scans for stores.
 `check` only warns about links that do not resolve.
 
 ### Board and migrate

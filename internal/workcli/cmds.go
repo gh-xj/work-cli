@@ -660,3 +660,37 @@ func (g *CLI) forkProblems() ([]work.Problem, error) {
 		own, strings.Join(ids, ", "), g.res.Path, own)
 	return []work.Problem{{Path: own, Message: msg}}, nil
 }
+
+type StoresCmd struct{}
+
+func (c *StoresCmd) Run(g *CLI) error {
+	infos, err := g.store().Stores()
+	if err != nil {
+		return err
+	}
+	if g.JSON {
+		return g.emit(map[string]any{"store": g.Store, "stores": infos})
+	}
+	if len(infos) == 0 {
+		fmt.Fprintln(g.stdout(), "no stores registered: add some under stores: in config.yaml")
+		return nil
+	}
+	for _, in := range infos {
+		if !in.Exists {
+			fmt.Fprintf(g.stdout(), "%s\t%s\t(%s)\n", in.Name, in.Path, in.Error)
+			continue
+		}
+		var counts []string
+		for _, st := range work.Statuses {
+			if n := in.Status[st]; n > 0 {
+				counts = append(counts, fmt.Sprintf("%s=%d", st, n))
+			}
+		}
+		line := fmt.Sprintf("%s\t%s\t%d items\t%s\t%s", in.Name, in.Path, in.Items, strings.Join(counts, " "), in.UpdatedAt)
+		if in.Error != "" {
+			line += "\t(" + in.Error + ")"
+		}
+		fmt.Fprintln(g.stdout(), line)
+	}
+	return nil
+}

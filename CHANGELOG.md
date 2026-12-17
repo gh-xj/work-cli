@@ -4,6 +4,9 @@
 
 ### Added
 
+- `work stores [--json]`: list the registered stores (name, resolved path, item
+  counts by status, newest `updated_at`, or why a path is unusable) so a new
+  agent can find the canonical store. Reads `stores:` only; no scanning.
 - `rules[].severity: warn|error` (default `error`). A `warn` rule is reported
   by `work check` as a warning (exit 0) and never blocks `set`/`new`/`done`.
   Adopt `when: [status=done] require: [evidence!=]` or "active needs a
