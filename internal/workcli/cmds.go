@@ -644,21 +644,31 @@ func (c *HistoryCmd) Run(g *CLI) error {
 	return nil
 }
 
-// forkProblems reports items that exist only in this worktree's own .work
-// while the store is shared: a copy made before v0.7 (or by store_scope:
-// worktree) that the shared store does not know about.
+// forkProblems reports a worktree's own .work while the store is shared: an
+// error when it holds items the shared store does not know about (a copy
+// made before v0.7), and a warning when it is only a stale copy of items the
+// shared store already has.
 func (g *CLI) forkProblems() ([]work.Problem, error) {
 	if g.res == nil || !g.res.Redirected() {
 		return nil, nil
 	}
 	own := filepath.Join(g.res.Worktree, work.DefaultStoreDir)
 	ids, err := work.ForkedIDs(own, g.res.Path)
-	if err != nil || len(ids) == 0 {
+	if err != nil {
 		return nil, err
 	}
-	msg := fmt.Sprintf("forked store: %s has items %s that are not in the shared store %s; copy them over or delete %s",
-		own, strings.Join(ids, ", "), g.res.Path, own)
-	return []work.Problem{{Path: own, Message: msg}}, nil
+	if len(ids) > 0 {
+		msg := fmt.Sprintf("forked store: %s has items %s that are not in the shared store %s; copy them over or delete %s",
+			own, strings.Join(ids, ", "), g.res.Path, own)
+		return []work.Problem{{Path: own, Message: msg}}, nil
+	}
+	local, err := work.LocalItemIDs(own)
+	if err != nil || len(local) == 0 {
+		return nil, err
+	}
+	msg := fmt.Sprintf("stale store copy: %s has %d items that are also in the shared store %s; delete %s",
+		own, len(local), g.res.Path, own)
+	return []work.Problem{{Path: own, Message: msg, Warning: true}}, nil
 }
 
 type StoresCmd struct{}

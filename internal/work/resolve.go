@@ -177,10 +177,10 @@ func readScope(path string) string {
 
 var itemFile = regexp.MustCompile(`^(W-\d{4,})\.yaml$`)
 
-// ForkedIDs lists item ids present in the store at fork but missing from the
-// store at shared: a copy of the store that a worktree made on its own.
-func ForkedIDs(fork, shared string) ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(fork, "items"))
+// LocalItemIDs lists the item ids in the store at dir, whether or not another
+// store also has them.
+func LocalItemIDs(dir string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(dir, "items"))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
@@ -189,14 +189,26 @@ func ForkedIDs(fork, shared string) ([]string, error) {
 	}
 	var ids []string
 	for _, e := range entries {
-		m := itemFile.FindStringSubmatch(e.Name())
-		if m == nil {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(shared, "items", e.Name())); os.IsNotExist(err) {
+		if m := itemFile.FindStringSubmatch(e.Name()); m != nil {
 			ids = append(ids, m[1])
 		}
 	}
 	sort.Strings(ids)
 	return ids, nil
+}
+
+// ForkedIDs lists item ids present in the store at fork but missing from the
+// store at shared: a copy of the store that a worktree made on its own.
+func ForkedIDs(fork, shared string) ([]string, error) {
+	ids, err := LocalItemIDs(fork)
+	if err != nil {
+		return nil, err
+	}
+	var missing []string
+	for _, id := range ids {
+		if _, err := os.Stat(filepath.Join(shared, "items", id+".yaml")); os.IsNotExist(err) {
+			missing = append(missing, id)
+		}
+	}
+	return missing, nil
 }

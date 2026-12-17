@@ -253,6 +253,31 @@ func TestCheckFailsOnForkedWorktreeStore(t *testing.T) {
 	okIn(t, repo, "check")
 }
 
+func TestCheckWarnsOnStaleWorktreeStoreCopy(t *testing.T) {
+	repo, wts := repoWithWorktrees(t, 1)
+	okIn(t, repo, "init")
+	okIn(t, repo, "new", "shared one") // W-0001
+	okIn(t, wts[0], "check")
+
+	// A stale copy: W-0001 also exists in the shared store, so nothing is
+	// missing, but the worktree still carries its own .work/items.
+	own := filepath.Join(wts[0], ".work")
+	writeFile(t, filepath.Join(own, "items", "W-0001.yaml"), "schema_version: 1\nid: W-0001\ntitle: stale copy\nstatus: ready\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n")
+	r := okIn(t, wts[0], "check")
+	if !strings.Contains(r.stdout, "warning") || !strings.Contains(r.stdout, "stale store copy") {
+		t.Fatalf("check should warn about the stale copy:\n%s", r.stdout)
+	}
+	r = okIn(t, wts[0], "check", "--json")
+	if !strings.Contains(r.stdout, `"ok": true`) || !strings.Contains(r.stdout, `"warning": true`) {
+		t.Fatalf("check --json output:\n%s", r.stdout)
+	}
+	// The main worktree's own check is unaffected.
+	r = okIn(t, repo, "check")
+	if strings.Contains(r.stdout, "stale store copy") {
+		t.Fatalf("main worktree check should not warn:\n%s", r.stdout)
+	}
+}
+
 func TestRemovingAWorktreeLeavesTheStore(t *testing.T) {
 	repo, wts := repoWithWorktrees(t, 1)
 	okIn(t, repo, "init")
