@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.9.0 — 2026-12-17
 
 ### Added
 
@@ -11,7 +11,6 @@
   by `work check` as a warning (exit 0) and never blocks `set`/`new`/`done`.
   Adopt `when: [status=done] require: [evidence!=]` or "active needs a
   claimant" on a store with old items without failing `check`.
-
 - Schema skew guard: an item whose `schema_version` is newer than this binary
   supports (now 1) fails `check` and refuses writes with "upgrade work"; a
   `config.yaml` `version` above 1 only makes `check` warn (hand-written
