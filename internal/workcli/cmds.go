@@ -24,11 +24,21 @@ func (c *InitCmd) Run(g *CLI) error {
 }
 
 type NewCmd struct {
-	Title  string   `arg:"" help:"item title"`
+	Batch  bool     `help:"read JSONL operations from stdin, one {\"title\": ...} object per line"`
+	Title  string   `arg:"" optional:"" help:"item title"`
 	Assign []string `arg:"" optional:"" help:"key=value assignments, as for set"`
 }
 
 func (c *NewCmd) Run(g *CLI) error {
+	if c.Batch {
+		if c.Title != "" || len(c.Assign) > 0 {
+			return appctx.NewExitError(appctx.ExitUsage, "new --batch reads operations from stdin; do not pass a title or assignments")
+		}
+		return g.batchNew()
+	}
+	if c.Title == "" {
+		return appctx.NewExitError(appctx.ExitUsage, "new requires a title (or --batch to read JSONL from stdin)")
+	}
 	it, err := g.store().Create(c.Title, g.write(c.Assign))
 	if err != nil {
 		return err
@@ -37,12 +47,22 @@ func (c *NewCmd) Run(g *CLI) error {
 }
 
 type SetCmd struct {
-	ID     string   `arg:"" help:"item id"`
-	Assign []string `arg:"" help:"key=value (empty value removes), list=a,b, list+=v, list-=v"`
+	Batch  bool     `help:"read JSONL operations from stdin, one {\"id\": ...} object per line"`
+	ID     string   `arg:"" optional:"" help:"item id"`
+	Assign []string `arg:"" optional:"" help:"key=value (empty value removes), list=a,b, list+=v, list-=v"`
 	Force  bool     `help:"write even if someone else holds an unexpired claim"`
 }
 
 func (c *SetCmd) Run(g *CLI) error {
+	if c.Batch {
+		if c.ID != "" || len(c.Assign) > 0 {
+			return appctx.NewExitError(appctx.ExitUsage, "set --batch reads operations from stdin; do not pass an id or assignments")
+		}
+		return g.batchSet(c.Force)
+	}
+	if c.ID == "" || len(c.Assign) == 0 {
+		return appctx.NewExitError(appctx.ExitUsage, "set requires an id and at least one assignment (or --batch to read JSONL from stdin)")
+	}
 	w := g.write(c.Assign)
 	w.Force = c.Force
 	it, err := g.store().Update(c.ID, w, nil)

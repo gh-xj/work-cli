@@ -35,8 +35,8 @@ type CLI struct {
 	VersionFlag kong.VersionFlag `name:"version" help:"print version and exit"`
 
 	Init    InitCmd    `cmd:"" help:"initialize a work store"`
-	New     NewCmd     `cmd:"" help:"create a work item: work new \"<title>\" [key=value ...]"`
-	Set     SetCmd     `cmd:"" help:"change fields: work set <id> key=value key+=v key-=v ..."`
+	New     NewCmd     `cmd:"" help:"create a work item: work new \"<title>\" [key=value ...], or --batch for JSONL on stdin"`
+	Set     SetCmd     `cmd:"" help:"change fields: work set <id> key=value key+=v key-=v ..., or --batch for JSONL on stdin"`
 	Done    DoneCmd    `cmd:"" help:"mark an item done with a one-line result"`
 	Claim   ClaimCmd   `cmd:"" help:"become an item's claimant for 4h by default (fails while someone else holds it)"`
 	Release ReleaseCmd `cmd:"" help:"give up a claim, restoring the pre-claim status"`
@@ -51,8 +51,16 @@ type CLI struct {
 	Migrate MigrateCmd `cmd:"" help:"bring an older store to this version"`
 	Version VersionCmd `cmd:"" help:"print build metadata"`
 
+	in  io.Reader
 	out io.Writer
 	err io.Writer
+}
+
+func (c *CLI) stdin() io.Reader {
+	if c.in != nil {
+		return c.in
+	}
+	return os.Stdin
 }
 
 func (c *CLI) stdout() io.Writer {
@@ -100,7 +108,11 @@ func Execute(args []string) int {
 }
 
 func execWriters(args []string, stdout, stderr io.Writer) int {
-	cli := CLI{out: stdout, err: stderr}
+	return execWritersIn(args, os.Stdin, stdout, stderr)
+}
+
+func execWritersIn(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	cli := CLI{in: stdin, out: stdout, err: stderr}
 	return cliruntime.Execute(cliruntime.Options{
 		Meta: cliruntime.Meta{
 			Name:        binaryName,

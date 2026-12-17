@@ -41,8 +41,8 @@ claims), `--json` (machine-readable output, every payload carries
 | Command | What it does |
 | --- | --- |
 | `init` | create `.work/` with `config.yaml`, `.gitignore`, `items/`; existing files are left alone |
-| `new "<title>" [k=v ...]` | create the next `W-NNNN` with status `ready` |
-| `set <id> k=v ...` | change fields (see assignments below) |
+| `new "<title>" [k=v ...]` | create the next `W-NNNN` with status `ready`; `--batch` reads JSONL from stdin (below) |
+| `set <id> k=v ...` | change fields (see assignments below); `--batch` reads JSONL from stdin |
 | `done <id> [result...]` | status `done`, clears any open ask, stores the one-line `result`; refuses a cancelled item |
 | `claim <id> [--for 4h]` | make `--actor` the `claimant` for 4h by default (`--for 2d`, `--for 0` never expires); a `ready` item becomes `active`; claiming an item you already hold warns and renews |
 | `release <id>` | drop the claim and restore the pre-claim status (claimant only, or `--force`) |
@@ -72,6 +72,53 @@ list-=v       remove one entry
 `link` and `label` stand for `links` and `labels`. Only declared fields are
 accepted, so a typo fails instead of adding a key. Time fields take an
 RFC 3339 time or a duration from now (`4h`, `2d`).
+
+### Batch: JSONL on stdin
+
+`new --batch` and `set --batch` read one JSON object per line from stdin
+and apply the operations sequentially, so a later line may reference an
+item an earlier line created. Blank lines are skipped.
+
+```sh
+work new --batch <<'EOF'
+{"title": "Ship the parser", "priority": "P1", "labels": ["api", "cli"], "next": "write tests"}
+{"title": "Child", "parent": "W-0001"}
+EOF
+work set --batch <<'EOF'
+{"id": "W-0001", "next": "review"}
+{"id": "W-0002", "assign": ["label+=cli", "next="]}
+{"id": "W-0003", "fields": {"status": "active"}, "force": true}
+EOF
+```
+
+For `new`, `title` is required and every other top-level key is a field.
+For `set`, `id` is required and the other keys are the fields to change;
+`fields` (an object) and `assign` (assignment strings as above, or an
+object) say the same thing explicitly. Top-level fields apply first, then
+`fields`, then `assign`, so `assign` can adjust what the others set.
+Values may be strings, numbers, booleans, `null` (deletes the field) or
+arrays (replace a list field; entries keep any commas they contain). Only
+declared fields are accepted, exactly as with `k=v`. `title`, `id`, `op`,
+`fields`, `assign` and `force` are reserved keys, not fields; an `op` key,
+if present, must name the command (`"new"` or `"set"`). On `set --batch`,
+`--force` applies to every line and a line may also carry `"force": true`.
+
+A line that fails is reported and the remaining lines still run, except a
+line over 10MB: the scanner cannot recover from it, so it is reported as
+the last result and every line after it is not read, not just the long
+one. Plain
+output is one `line N: W-NNNN` per success on stdout, one
+`line N: error: ...` per failure on stderr, then a summary:
+
+```
+line 1: W-0001
+batch new: 1 created, 1 failed
+```
+
+The exit code is 1 if any line failed, else 0. With `--json` the summary
+is one object: `command`, `ok`, `total`, `succeeded`, `failed`, and
+`results` with a `line`, `ok` and `id` or `error` per operation. With
+`board.auto: true` the board is re-rendered once, after the batch.
 
 ### Filters
 

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- `work new --batch` and `work set --batch`: read JSONL operations from
+  stdin (one object per line), apply them sequentially, report per-line
+  results and a summary (`--json` for a machine-readable summary), keep
+  going past failures, and exit 1 if any line failed.
+
 ### Changed
 
 - `work claim` now expires after 4h by default instead of never; pass
