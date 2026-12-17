@@ -3,7 +3,7 @@ name: work-cli
 description: "Use when operating a repo-local `.work/` tracker with the `work` CLI (v0.4+): init a store, create, set, claim, release, ask/answer, finish, list, view, show, brief and check items, render the board, migrate an older store, or inspect the CLI surface with capabilities. Do not use for changing the work CLI implementation or redesigning the `.work/` convention."
 ---
 
-# Work CLI (v0.4+)
+# Work CLI (v0.6+)
 
 `work` is a local-first tracker: one YAML file per item in `.work/items/`,
 plus `.work/config.yaml`. There is no service and no network access.
@@ -44,8 +44,8 @@ These apply to every command and may come before or after it.
 - `set` and `new` only accept declared fields: core fields plus keys
   declared under `fields:` in `.work/config.yaml`. An unknown key fails
   and lists the known ones, so look at `config.yaml` first.
-- `status` is lifecycle only: `ready`, `active`, `blocked`, `done`,
-  `cancelled`. Who holds an item is `claimant` (with optional
+- `status` is lifecycle only: `ready`, `active`, `blocked`, `waiting`,
+  `watch`, `done`, `cancelled`. Who holds an item is `claimant` (with optional
   `claim_until`); what it waits on is `blocked_on` + `ask`.
 - A claim held by someone else refuses your write while it is unexpired.
   Do not use `--force` unless the claimant is gone and the owner agreed.
