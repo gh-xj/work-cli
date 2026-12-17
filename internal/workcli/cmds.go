@@ -182,17 +182,29 @@ func (g *CLI) printItem(it *work.Item, plain string) error {
 }
 
 type LsCmd struct {
-	Where []string `short:"w" help:"filter, repeatable: key=a|b, key=, key!=a, key!=, key~text"`
+	Where []string `short:"w" help:"filter, repeatable: key=a|b, key=, key!=a, key!=, key~text, key<v, key<=v, key>v, key>=v (quote < and >)"`
 	All   bool     `short:"a" help:"include done and cancelled items"`
 	Cols  string   `help:"comma-separated columns (default: config columns, else id,status,claimant,title)"`
 	From  []string `help:"also read another store, read-only: path/to/.work or name=path; its ids print as name:W-NNNN"`
+	Sort  string   `help:"order by keys, e.g. deadline,priority:desc (or --sort=-priority; numbers and dates compare by value; empty values last)"`
+	Limit int      `help:"show at most this many items (after sorting)"`
 }
 
-func (c *LsCmd) Run(g *CLI) error { return g.list(c.Where, c.All, c.Cols, c.From) }
+func (c *LsCmd) Run(g *CLI) error {
+	return g.list(c.Where, c.All, c.Cols, c.From, listOpts{Sort: c.Sort, Limit: c.Limit})
+}
+
+// listOpts are the ordering flags ls and view share.
+type listOpts struct {
+	Sort  string
+	Limit int
+}
 
 type ViewCmd struct {
-	Name string `arg:"" optional:"" help:"view name; omit to list views"`
-	Cols string `help:"comma-separated columns"`
+	Name  string `arg:"" optional:"" help:"view name; omit to list views"`
+	Cols  string `help:"comma-separated columns"`
+	Sort  string `help:"order by keys, e.g. deadline,priority:desc (or --sort=-priority)"`
+	Limit int    `help:"show at most this many items (after sorting)"`
 }
 
 func (c *ViewCmd) Run(g *CLI) error {
@@ -218,7 +230,7 @@ func (c *ViewCmd) Run(g *CLI) error {
 			all = true
 		}
 	}
-	return g.list(filters, all, c.Cols, nil)
+	return g.list(filters, all, c.Cols, nil, listOpts{Sort: c.Sort, Limit: c.Limit})
 }
 
 type sourced struct {
@@ -226,7 +238,7 @@ type sourced struct {
 	item   *work.Item
 }
 
-func (g *CLI) list(where []string, all bool, cols string, from []string) error {
+func (g *CLI) list(where []string, all bool, cols string, from []string, opts listOpts) error {
 	st := g.store()
 	cfg, err := st.Config()
 	if err != nil {
@@ -255,6 +267,24 @@ func (g *CLI) list(where []string, all bool, cols string, from []string) error {
 		for _, it := range work.Select(more, filters, !all) {
 			rows = append(rows, sourced{prefix: name + ":", item: it})
 		}
+	}
+	if opts.Limit < 0 {
+		return appctx.NewExitError(appctx.ExitUsage, "--limit must be 0 or more")
+	}
+	if opts.Sort != "" {
+		keys, err := work.ParseSort(opts.Sort)
+		if err != nil {
+			return appctx.NewExitError(appctx.ExitUsage, err.Error())
+		}
+		work.SortRows(rows, keys, func(r sourced, key string) string {
+			if key == "id" {
+				return r.prefix + r.item.ID
+			}
+			return strings.Join(r.item.Doc.List(key), ",")
+		})
+	}
+	if opts.Limit > 0 && len(rows) > opts.Limit {
+		rows = rows[:opts.Limit]
 	}
 	columns := cfg.Columns
 	if cols != "" {

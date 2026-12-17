@@ -172,11 +172,13 @@ work check                               # validate every file
 work --json ls --where status=blocked    # machine-readable listing
 ```
 
-- `work ls [-w|--where filter]... [-a|--all] [--cols a,b] [--from store]...`
-  lists open items; `-a` includes done and cancelled. `--cols` picks the
+- `work ls [-w|--where filter]... [-a|--all] [--cols a,b] [--from store]... [--sort keys] [--limit n]`
+  lists open items; `-a` includes done and cancelled. `--sort deadline,priority:desc`
+  (or `--sort=-deadline`) orders by value (numbers, dates), empty values
+  last; `--limit n` keeps the first n after sorting. `--cols` picks the
   printed columns. `--from` adds another store read-only (`path/to/.work`
   or `name=path`); its ids print as `name:W-NNNN`.
-- `work view [name] [--cols a,b]` runs a named view from `config.yaml`;
+- `work view [name] [--cols a,b] [--sort keys] [--limit n]` runs a named view from `config.yaml`;
   `ready`, `active`, `blocked`, `done` and `all` are built in. Without a
   name it lists the views.
 - `work show <id>` prints the file unchanged; with `--json`, every key.
@@ -194,7 +196,12 @@ key=       absent or empty
 key!=a|b   neither a nor b
 key!=      present and not empty
 key~text   contains text, case ignored
+key<v  key<=v  key>v  key>=v
+           ordering: numbers by value, dates (YYYY-MM-DD) and timestamps
+           by time, anything else as text; an absent key never matches
 ```
+
+Quote `<` and `>` in the shell: `work ls -w 'deadline<2026-12-23'`.
 
 ### Board and migrate
 

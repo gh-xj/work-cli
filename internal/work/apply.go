@@ -79,6 +79,20 @@ func Apply(it *Item, cfg Config, assigns []string) error {
 			it.Doc.SetStamp(key, Stamp(t))
 			continue
 		}
+		switch f.Type {
+		case TypeDate:
+			if !validDate(value) {
+				return fmt.Errorf("%s %q is not a date: use YYYY-MM-DD", key, value)
+			}
+			it.Doc.SetStamp(key, value)
+			continue
+		case TypeNumber:
+			if !validNumber(value) {
+				return fmt.Errorf("%s %q is not a number", key, value)
+			}
+			it.Doc.SetNode(key, numberNode(value))
+			continue
+		}
 		it.Doc.Set(key, value)
 	}
 	return nil
@@ -184,6 +198,14 @@ func Validate(it *Item, cfg Config, exists func(id string) bool) []error {
 		case TypeTime:
 			if _, err := time.Parse(time.RFC3339, v); err != nil {
 				bad("%s %q is not an RFC 3339 time", key, v)
+			}
+		case TypeDate:
+			if !validDate(v) {
+				bad("%s %q is not a date: use YYYY-MM-DD", key, v)
+			}
+		case TypeNumber:
+			if !validNumber(v) {
+				bad("%s %q is not a number", key, v)
 			}
 		}
 	}

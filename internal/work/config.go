@@ -13,12 +13,14 @@ import (
 
 // Field types a store can declare in config.yaml.
 const (
-	TypeLine = "line" // one line of text
-	TypeText = "text" // free text, newlines allowed
-	TypeEnum = "enum" // one of Values
-	TypeList = "list" // list of one-line strings
-	TypeRef  = "ref"  // id of another item in this store
-	TypeTime = "time" // RFC 3339 timestamp
+	TypeLine   = "line"   // one line of text
+	TypeText   = "text"   // free text, newlines allowed
+	TypeEnum   = "enum"   // one of Values
+	TypeList   = "list"   // list of one-line strings
+	TypeRef    = "ref"    // id of another item in this store
+	TypeTime   = "time"   // RFC 3339 timestamp
+	TypeDate   = "date"   // calendar date, YYYY-MM-DD
+	TypeNumber = "number" // integer or decimal
 )
 
 // Field declares one key of a work item.
@@ -145,14 +147,14 @@ func (c Config) validate() error {
 			}
 		}
 		switch f.Type {
-		case TypeLine, TypeText, TypeList, TypeRef, TypeTime:
+		case TypeLine, TypeText, TypeList, TypeRef, TypeTime, TypeDate, TypeNumber:
 		case TypeEnum:
 			if len(f.Values) == 0 && name != "status" {
 				return fmt.Errorf("config.yaml: enum field %s needs values", name)
 			}
 		case "":
 			if _, ok := coreFields[name]; !ok {
-				return fmt.Errorf("config.yaml: field %s needs a type (line, text, enum, list, ref, time)", name)
+				return fmt.Errorf("config.yaml: field %s needs a type (line, text, enum, list, ref, time, date, number)", name)
 			}
 		default:
 			return fmt.Errorf("config.yaml: field %s has unknown type %q", name, f.Type)
