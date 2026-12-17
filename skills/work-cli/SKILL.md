@@ -271,6 +271,16 @@ work migrate                 # bring an older store up to date
 - `work board [-o|--out path|-]` renders a static HTML board. The
   default path comes from `board.out` in `config.yaml`, relative to the
   store, else `board.html` in the store.
+- `board.stages` (ordered `{name, when: [filters]}`, first match wins, empty
+  `when` catches the rest) derives a display-only `stage` at render time. Use
+  it as a `board.columns` entry or `group_by: stage` (sections in declaration
+  order). It is never written to an item and `ls`, `view`, `show`, claims and
+  JSON never show it. Open items matching no stage render as `unmatched`
+  (last) and `work check` warns with the count. A `fields.stage` plus
+  `board.stages` is a `check` and board error. Rollback: remove the key.
+- `board.group_by` takes a field or a fallback list (`[mvp, epic]`: first
+  non-empty value). `board.only: [keys]` renders just those groups in that
+  order and wins over `board.first`.
 - `work migrate [--dry-run]` upgrades a store written by an older
   version. Commit the store first, run `work migrate --dry-run` and read
   the list, then `work migrate`, then `work check`. From then on only

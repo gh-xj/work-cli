@@ -42,20 +42,31 @@ type Rule struct {
 	Message string   `yaml:"message,omitempty"`
 }
 
+// Stage is one entry of board.stages: an item whose fields satisfy every
+// When filter is in stage Name. No When matches everything.
+type Stage struct {
+	Name string   `yaml:"name"`
+	When []string `yaml:"when"`
+}
+
 // Board configures `work board`.
 type Board struct {
-	Title     string   `yaml:"title,omitempty"`
-	Note      string   `yaml:"note,omitempty"`
-	Waiting   []string `yaml:"waiting,omitempty"`       // filter for the top section
-	WaitLabel string   `yaml:"waiting_label,omitempty"` // its heading
-	GroupBy   string   `yaml:"group_by,omitempty"`
-	Card      []string `yaml:"card,omitempty"`  // filter: an open item shown as its group's header
-	First     []string `yaml:"first,omitempty"` // group keys shown before the rest
-	Columns   []string `yaml:"columns,omitempty"`
-	StaleDays int      `yaml:"stale_days,omitempty"`
-	DoneDays  int      `yaml:"done_days,omitempty"`
-	Out       string   `yaml:"out,omitempty"`  // relative to the store; default board.html
-	Auto      bool     `yaml:"auto,omitempty"` // re-render after every write command
+	Title         string    `yaml:"title,omitempty"`
+	Note          string    `yaml:"note,omitempty"`
+	Waiting       []string  `yaml:"waiting,omitempty"`       // filter for the top section
+	WaitLabel     string    `yaml:"waiting_label,omitempty"` // its heading
+	GroupBy       string    `yaml:"-"`                       // group_by as one field name (the first when it is a list)
+	GroupByFields []string  `yaml:"-"`                       // group_by as a fallback list; empty means just GroupBy
+	GroupByNode   yaml.Node `yaml:"group_by,omitempty"`      // raw group_by: a field name or a list of them
+	Stages        []Stage   `yaml:"stages,omitempty"`        // derived, display-only stage: first matching entry wins
+	Only          []string  `yaml:"only,omitempty"`          // render only these groups, in this order
+	Card          []string  `yaml:"card,omitempty"`          // filter: an open item shown as its group's header
+	First         []string  `yaml:"first,omitempty"`         // group keys shown before the rest
+	Columns       []string  `yaml:"columns,omitempty"`
+	StaleDays     int       `yaml:"stale_days,omitempty"`
+	DoneDays      int       `yaml:"done_days,omitempty"`
+	Out           string    `yaml:"out,omitempty"`  // relative to the store; default board.html
+	Auto          bool      `yaml:"auto,omitempty"` // re-render after every write command
 }
 
 // Config is .work/config.yaml. Keys it does not know (such as the counters
@@ -149,6 +160,9 @@ func LoadConfig(path string) (Config, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
+	if err := cfg.Board.resolveGroupBy(); err != nil {
+		return Config{}, err
+	}
 	return cfg, cfg.validate()
 }
 
@@ -184,6 +198,9 @@ func (c Config) validate() error {
 	}
 	if f, ok := c.Fields["status"]; ok && len(f.Values) > 0 {
 		return errors.New("config.yaml: the seven statuses are fixed; use statuses: for display names")
+	}
+	if err := c.validateStages(); err != nil {
+		return err
 	}
 	if err := c.validateStores(); err != nil {
 		return err

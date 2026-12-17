@@ -169,3 +169,14 @@ writer and opens with `O_APPEND`; `History` is called only from
 *Companion docs: [`core-belief.md`](core-belief.md) for identity,
 [`anti-patterns.md`](anti-patterns.md) for refusals,
 [`AGENTS.md`](../AGENTS.md) for engineering style.*
+
+---
+
+## INV-14 &nbsp; Board stages are display-only
+
+`board.stages` derives `stage` while the board renders. It is never written to
+an item, and `ls`, `view`, `show`, claims and `--json` do not expose it.
+
+**Verify** &nbsp; `TestBoardStagesAreDisplayOnly` in
+`internal/workcli/cli_test.go`; `stageOf` in `internal/work/stages.go` is
+called only from `board.go` and `UnmatchedCount`.

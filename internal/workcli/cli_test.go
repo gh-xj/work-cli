@@ -821,3 +821,60 @@ func TestConcurrentCreatesGetDistinctIDs(t *testing.T) {
 	}
 	mustRun(t, store, "check")
 }
+
+const stageConfig = `version: 2
+fields:
+  gate: {type: line}
+board:
+  group_by: stage
+  columns: [id, stage]
+  stages:
+    - {name: waiting-on-you, when: ["blocked_on=owner"]}
+    - {name: going, when: ["status=active"]}
+`
+
+func TestBoardStagesAreDisplayOnly(t *testing.T) {
+	store := newStore(t)
+	writeFile(t, filepath.Join(store, "config.yaml"), stageConfig)
+	mustRun(t, store, "new", "Active one", "status=active")
+	mustRun(t, store, "new", "Idle one")
+	before := readFile(t, filepath.Join(store, "items", "W-0001.yaml"))
+	html := mustRun(t, store, "board", "-o", "-").stdout
+	for _, want := range []string{"<h2>going (1)</h2>", "<h2>unmatched (1)</h2>", "<td>going</td>"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("board lacks %q:\n%s", want, html)
+		}
+	}
+	if readFile(t, filepath.Join(store, "items", "W-0001.yaml")) != before {
+		t.Error("rendering the board changed an item file")
+	}
+	for _, args := range [][]string{{"--json", "ls"}, {"--json", "show", "W-0001"}} {
+		if out := mustRun(t, store, args...).stdout; strings.Contains(out, "stage") {
+			t.Errorf("%v exposes stage:\n%s", args, out)
+		}
+	}
+	chk := mustRun(t, store, "check").stdout
+	if !strings.Contains(chk, "warning:") || !strings.Contains(chk, "1 open items match no stage") {
+		t.Errorf("check = %q", chk)
+	}
+}
+
+func TestStageConflictFailsCheckAndBoard(t *testing.T) {
+	store := newStore(t)
+	writeFile(t, filepath.Join(store, "config.yaml"), "version: 2\nfields:\n  stage: {type: line}\nboard:\n  stages:\n    - {name: a, when: []}\n")
+	for _, cmd := range []string{"check", "board"} {
+		r := mustFail(t, store, cmd)
+		if !strings.Contains(r.stderr, "fields.stage") || !strings.Contains(r.stderr, "board.stages") {
+			t.Errorf("%s error = %q", cmd, r.stderr)
+		}
+	}
+}
+
+func TestStageBadFilterNamedInError(t *testing.T) {
+	store := newStore(t)
+	writeFile(t, filepath.Join(store, "config.yaml"), "version: 2\nboard:\n  stages:\n    - {name: oops, when: [\"???\"]}\n")
+	r := mustFail(t, store, "board")
+	if !strings.Contains(r.stderr, "oops") || !strings.Contains(r.stderr, "???") {
+		t.Errorf("stderr = %q", r.stderr)
+	}
+}
