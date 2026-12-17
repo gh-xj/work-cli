@@ -44,7 +44,7 @@ claims), `--json` (machine-readable output, every payload carries
 | `init` | create `.work/` with `config.yaml`, `.gitignore`, `items/`; existing files are left alone |
 | `new "<title>" [k=v ...]` | create the next `W-NNNN` with status `ready`; `--batch` reads JSONL from stdin (below) |
 | `set <id> k=v ...` | change fields (see assignments below); `--batch` reads JSONL from stdin |
-| `done <id> [result...]` | status `done`, clears any open ask, stores the one-line `result`; refuses a cancelled item |
+| `done <id> [result...] [--evidence x]...` | status `done`, clears any open ask, stores the one-line `result`, appends each `--evidence` (URL, commit, path) to the `evidence` list; refuses a cancelled item |
 | `claim <id> [--for 4h]` | make `--actor` the `claimant` for 4h by default (`--for 2d`, `--for 0` never expires); a `ready` item becomes `active`; claiming an item you already hold warns and renews |
 | `release <id>` | drop the claim and restore the pre-claim status (claimant only, or `--force`) |
 | `ask <id> "<question>" [--to who] [--options "A\|B"]` | status `blocked`, `blocked_on`, `ask`, `ask_options` |
@@ -78,6 +78,11 @@ list-=v       remove one entry
 `link` and `label` stand for `links` and `labels`. Only declared fields are
 accepted, so a typo fails instead of adding a key. Time fields take an
 RFC 3339 time or a duration from now (`4h`, `2d`).
+
+Core fields beyond title/status: `priority`, `parent` (a ref, checked), `area`,
+`type`, `labels`, `next`, `result`, `links`, and since v0.6 `evidence` (list) and
+`next_run` (time, e.g. `next_run=2d`). A store that already declared `evidence`
+or `next_run` itself keeps its own type.
 
 ### Batch: JSONL on stdin
 

@@ -99,6 +99,10 @@ list-=v       remove one entry
 `link` and `label` stand for `links` and `labels`. Time fields take an
 RFC 3339 time or a duration from now (`4h`, `2d`).
 
+Built-in fields include `priority`, `parent`, `evidence` (list) and
+`next_run` (time). `work done <id> "result" --evidence <url-or-commit>`
+(repeatable) appends to `evidence`.
+
 ### Batch: many items at once
 
 ```sh

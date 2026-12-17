@@ -97,7 +97,14 @@ var coreFields = map[string]Field{
 	"ask_options": {Type: TypeList},
 	"result":      {Type: TypeLine},
 	"links":       {Type: TypeList},
+	"evidence":    {Type: TypeList}, // what shows the work is done: URLs, commit ids, file paths
+	"next_run":    {Type: TypeTime}, // when a recurring or scheduled item should next be picked up
 }
+
+// softCore are core fields added after v0.5.0. A store that already
+// declared one of these keys with another type keeps that type, so older
+// stores still pass `check` unchanged.
+var softCore = map[string]bool{"evidence": true, "next_run": true}
 
 // managedFields are written by the CLI only; `set` refuses them.
 var managedFields = map[string]bool{
@@ -138,7 +145,7 @@ func (c Config) validate() error {
 		if managedFields[name] {
 			return fmt.Errorf("config.yaml: field %s is managed by work and cannot be declared", name)
 		}
-		if core, ok := coreFields[name]; ok && f.Type != "" && f.Type != core.Type && !(name == "status" && f.Type == TypeEnum) {
+		if core, ok := coreFields[name]; ok && f.Type != "" && f.Type != core.Type && !softCore[name] && !(name == "status" && f.Type == TypeEnum) {
 			return fmt.Errorf("config.yaml: field %s is a core %s field", name, core.Type)
 		}
 		if f.Pattern != "" {
