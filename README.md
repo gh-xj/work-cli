@@ -202,6 +202,23 @@ renews the expiry. Claiming a `ready` item makes it `active` and records
 claimed from any other status, or whose status moved on while claimed
 (blocked, done, cancelled), keeps its status on release.
 
+### Cross-store references
+
+Register other stores under `stores:` in `config.yaml` (a relative path is
+relative to the directory that holds this `.work`; `~` works):
+
+```yaml
+stores:
+  finance: ../xj-private-finance/.work
+```
+
+Then `links` may hold `finance:W-0007`, and every command that takes an id
+accepts the prefix: `work show finance:W-0007`, `work set finance:W-0007
+next=x`, `work done finance:W-0007`, `work brief finance:W-0007`. `ls --from
+finance` takes the registered name. `check` warns (never errors) about
+links to an unregistered store or a missing item; `brief` shows each
+resolved link's title and status. The registry is optional.
+
 ## config.yaml
 
 ```yaml

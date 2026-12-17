@@ -212,6 +212,14 @@ key<v  key<=v  key>v  key>=v
 
 Quote `<` and `>` in the shell: `work ls -w 'deadline<2026-12-23'`.
 
+### Other stores
+
+`config.yaml` may register stores (`stores: {finance: ../xj-private-finance/.work}`).
+Then `links` accept `finance:W-0007`, and show/set/done/claim/release/ask/
+answer/brief accept the same prefix (`work show finance:W-0007`,
+`work set finance:W-0007 next=x`); `ls --from finance` takes the name.
+`check` only warns about links that do not resolve.
+
 ### Board and migrate
 
 ```sh

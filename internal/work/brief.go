@@ -113,7 +113,7 @@ func Brief(s *Store, id string, compact bool) (string, error) {
 	if links := it.Doc.List("links"); len(links) > 0 {
 		b.WriteString("## Links\n\n")
 		for _, l := range links {
-			fmt.Fprintf(&b, "- %s\n", l)
+			fmt.Fprintf(&b, "- %s%s\n", l, s.describeRef(l, cfg))
 		}
 		b.WriteString("\n")
 	}
@@ -135,4 +135,25 @@ func Brief(s *Store, id string, compact bool) (string, error) {
 	}
 	b.WriteString("```\n")
 	return b.String(), nil
+}
+
+// describeRef adds " — title (status)" to a cross-store link that resolves.
+func (s *Store) describeRef(link string, cfg Config) string {
+	name, id, ok := ParseRef(link)
+	if !ok {
+		return ""
+	}
+	other, err := s.OtherStore(name)
+	if err != nil {
+		return ""
+	}
+	it, err := other.Get(id)
+	if err != nil {
+		return " (not found)"
+	}
+	ocfg, err := other.Config()
+	if err != nil {
+		ocfg = cfg
+	}
+	return fmt.Sprintf(" — %s (%s)", it.Get("title"), ocfg.StatusLabel(it.Status()))
 }

@@ -25,8 +25,11 @@ func boardPath(st *work.Store, cfg work.Config) string {
 
 // refreshBoard re-renders the board after a write when board.auto is set.
 // A failure is reported but does not fail the write that already happened.
-func (g *CLI) refreshBoard() {
-	st := g.store()
+func (g *CLI) refreshBoard() { g.refreshBoardOf(g.store()) }
+
+// refreshBoardOf is refreshBoard for the store a command wrote to, which is
+// not this one when the id said name:W-NNNN.
+func (g *CLI) refreshBoardOf(st *work.Store) {
 	cfg, err := st.Config()
 	if err != nil || !cfg.Board.Auto {
 		return

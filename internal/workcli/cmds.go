@@ -43,7 +43,7 @@ func (c *NewCmd) Run(g *CLI) error {
 	if err != nil {
 		return err
 	}
-	return g.printItem(it, it.ID)
+	return g.printItem(g.store(), it, it.ID)
 }
 
 type SetCmd struct {
@@ -65,11 +65,15 @@ func (c *SetCmd) Run(g *CLI) error {
 	}
 	w := g.write(c.Assign)
 	w.Force = c.Force
-	it, err := g.store().Update(c.ID, w, nil)
+	st, id, err := g.target(c.ID)
 	if err != nil {
 		return err
 	}
-	return g.printItem(it, "")
+	it, err := st.Update(id, w, nil)
+	if err != nil {
+		return err
+	}
+	return g.printItem(st, it, "")
 }
 
 type DoneCmd struct {
@@ -83,11 +87,15 @@ func (c *DoneCmd) Run(g *CLI) error {
 	w := g.write(nil)
 	w.Force = c.Force
 	w.Evidence = c.Evidence
-	it, err := g.store().Done(c.ID, strings.Join(c.Result, " "), w)
+	st, id, err := g.target(c.ID)
 	if err != nil {
 		return err
 	}
-	return g.printItem(it, "")
+	it, err := st.Done(id, strings.Join(c.Result, " "), w)
+	if err != nil {
+		return err
+	}
+	return g.printItem(st, it, "")
 }
 
 type ClaimCmd struct {
@@ -103,7 +111,11 @@ func (c *ClaimCmd) Run(g *CLI) error {
 	}
 	w := g.write(nil)
 	w.Force = c.Force
-	it, renewed, err := g.store().Claim(c.ID, g.Actor, ttl, w)
+	st, id, err := g.target(c.ID)
+	if err != nil {
+		return err
+	}
+	it, renewed, err := st.Claim(id, g.Actor, ttl, w)
 	if err != nil {
 		return err
 	}
@@ -114,7 +126,7 @@ func (c *ClaimCmd) Run(g *CLI) error {
 			fmt.Fprintf(g.stderr(), "warning: %s already holds %s; claim renewed with no expiry\n", g.Actor, c.ID)
 		}
 	}
-	return g.printItem(it, "")
+	return g.printItem(st, it, "")
 }
 
 type ReleaseCmd struct {
@@ -125,11 +137,15 @@ type ReleaseCmd struct {
 func (c *ReleaseCmd) Run(g *CLI) error {
 	w := g.write(nil)
 	w.Force = c.Force
-	it, err := g.store().Release(c.ID, w)
+	st, id, err := g.target(c.ID)
 	if err != nil {
 		return err
 	}
-	return g.printItem(it, "")
+	it, err := st.Release(id, w)
+	if err != nil {
+		return err
+	}
+	return g.printItem(st, it, "")
 }
 
 type AskCmd struct {
@@ -146,11 +162,15 @@ func (c *AskCmd) Run(g *CLI) error {
 			options = append(options, o)
 		}
 	}
-	it, err := g.store().Ask(c.ID, c.To, c.Question, options, g.write(nil))
+	st, id, err := g.target(c.ID)
 	if err != nil {
 		return err
 	}
-	return g.printItem(it, "")
+	it, err := st.Ask(id, c.To, c.Question, options, g.write(nil))
+	if err != nil {
+		return err
+	}
+	return g.printItem(st, it, "")
 }
 
 type AnswerCmd struct {
@@ -159,21 +179,31 @@ type AnswerCmd struct {
 }
 
 func (c *AnswerCmd) Run(g *CLI) error {
-	it, err := g.store().Answer(c.ID, strings.Join(c.Answer, " "), g.write(nil))
+	st, id, err := g.target(c.ID)
 	if err != nil {
 		return err
 	}
-	return g.printItem(it, "")
+	it, err := st.Answer(id, strings.Join(c.Answer, " "), g.write(nil))
+	if err != nil {
+		return err
+	}
+	return g.printItem(st, it, "")
 }
 
-func (g *CLI) printItem(it *work.Item, plain string) error {
-	g.refreshBoard()
+// target resolves an id argument: W-0001 is in this store, name:W-0001 in
+// the store registered as name under stores: in config.yaml.
+func (g *CLI) target(ref string) (*work.Store, string, error) {
+	return g.store().Resolve(ref)
+}
+
+func (g *CLI) printItem(st *work.Store, it *work.Item, plain string) error {
+	g.refreshBoardOf(st)
 	keys, err := g.fieldKeys()
 	if err != nil {
 		return err
 	}
 	if g.JSON {
-		return g.emit(map[string]any{"store": g.Store, "item": project(it.Map(), keys)})
+		return g.emit(map[string]any{"store": st.Root(), "item": project(it.Map(), keys)})
 	}
 	if plain != "" {
 		_, err := fmt.Fprintln(g.stdout(), plain)
@@ -264,6 +294,9 @@ func (g *CLI) list(where []string, all bool, cols string, from []string, opts li
 	}
 	for _, spec := range from {
 		name, path := storeName(spec)
+		if reg, err := st.OtherStore(spec); err == nil {
+			name, path = spec, reg.Root()
+		}
 		other := work.New(path)
 		more, moreBad, err := other.Items()
 		if err != nil {
@@ -366,7 +399,11 @@ type ShowCmd struct {
 }
 
 func (c *ShowCmd) Run(g *CLI) error {
-	it, err := g.store().Get(c.ID)
+	st, id, err := g.target(c.ID)
+	if err != nil {
+		return err
+	}
+	it, err := st.Get(id)
 	if err != nil {
 		return err
 	}
@@ -375,7 +412,7 @@ func (c *ShowCmd) Run(g *CLI) error {
 		return err
 	}
 	if g.JSON {
-		return g.emit(map[string]any{"store": g.Store, "item": project(it.Map(), keys)})
+		return g.emit(map[string]any{"store": st.Root(), "item": project(it.Map(), keys)})
 	}
 	data, err := os.ReadFile(it.Path)
 	if err != nil {
@@ -391,12 +428,16 @@ type BriefCmd struct {
 }
 
 func (c *BriefCmd) Run(g *CLI) error {
-	text, err := work.Brief(g.store(), c.ID, c.Compact)
+	st, id, err := g.target(c.ID)
+	if err != nil {
+		return err
+	}
+	text, err := work.Brief(st, id, c.Compact)
 	if err != nil {
 		return err
 	}
 	if g.JSON {
-		return g.emit(map[string]any{"store": g.Store, "id": c.ID, "brief": text})
+		return g.emit(map[string]any{"store": st.Root(), "id": c.ID, "brief": text})
 	}
 	_, err = fmt.Fprint(g.stdout(), text)
 	return err
