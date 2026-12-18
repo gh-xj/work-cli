@@ -32,9 +32,11 @@ type CLI struct {
 	JSON        bool             `help:"emit machine-readable JSON output"`
 	Fields      string           `help:"with --json, keep only these item keys, e.g. id,status,deadline (missing keys are null)"`
 	Store       string           `help:"path to the work store, used verbatim (default: .work; in a linked git worktree the main worktree's .work)" env:"WORK_STORE"`
-	Actor       string           `help:"who is acting; recorded as updated_by and used by claim" env:"WORK_ACTOR"`
+	Actor       string           `help:"who is acting; overrides WORK_ACTOR and the saved user actor" env:"WORK_ACTOR"`
+	UserConfig  string           `help:"user preference file (default: OS user config directory/work/config.yaml)" env:"WORK_USER_CONFIG"`
 	VersionFlag kong.VersionFlag `name:"version" help:"print version and exit"`
 
+	Setup        SetupCmd        `cmd:"" help:"save a default actor for this user without initializing a store"`
 	Init         InitCmd         `cmd:"" help:"initialize a work store"`
 	New          NewCmd          `cmd:"" help:"create a work item: work new \"<title>\" [key=value ...], or --batch for JSONL on stdin"`
 	Set          SetCmd          `cmd:"" help:"change fields: work set <id> key=value key+=v key-=v ..., or --batch for JSONL on stdin"`
@@ -55,10 +57,11 @@ type CLI struct {
 	Version      VersionCmd      `cmd:"" help:"print build metadata"`
 	Capabilities CapabilitiesCmd `cmd:"" help:"print the command and flag surface (use --json for machine-readable output)"`
 
-	res *work.Resolution // set by store()
-	in  io.Reader
-	out io.Writer
-	err io.Writer
+	res      *work.Resolution // set by store()
+	actorSet bool             // an explicit flag, including --actor=, or WORK_ACTOR
+	in       io.Reader
+	out      io.Writer
+	err      io.Writer
 }
 
 func (c *CLI) stdin() io.Reader {
@@ -147,8 +150,9 @@ func execWritersIn(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 		Args:   args,
 		Stdout: stdout,
 		Stderr: stderr,
-		BeforeRun: func() {
+		BeforeRun: func(ctx *kong.Context) error {
 			log.Setup(log.Options{Verbose: cli.Verbose, NoColor: cli.NoColor, Writer: stderr})
+			return cli.prepareActor(ctx)
 		},
 	})
 }

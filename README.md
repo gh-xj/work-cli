@@ -12,13 +12,49 @@ go install github.com/gh-xj/work-cli/cmd/work@latest
 Pre-built tarballs (`darwin`/`linux`, `amd64`/`arm64`) are attached to each
 GitHub release. The CLI does not update itself.
 
+## User setup
+
+Save an actor once for local development, independently of any project store:
+
+```sh
+work setup --actor alice
+work setup --json              # inspect/reuse the saved actor; no rewrite
+```
+
+An actor is an opaque name, not an account. Choose the name you use for work
+ownership; setup does not infer a GitHub login, Git author or OS user. It also
+accepts `WORK_ACTOR` when no flag is supplied. A new setup needs a non-empty,
+single-line actor without control characters and works offline without prompts.
+
+The preference file contains only `actor: alice`. Its default location follows
+Go's OS user configuration directory: `$XDG_CONFIG_HOME/work/config.yaml`
+(or `$HOME/.config/work/config.yaml`) on Linux, and
+`$HOME/Library/Application Support/work/config.yaml` on macOS. Use the global
+`--user-config PATH` or `WORK_USER_CONFIG` for another location; an explicit
+path is used verbatim, relative to the current directory if not absolute.
+
+Actor precedence for item writes is **`--actor` > non-empty `WORK_ACTOR` >
+saved actor > empty**. `--actor=` explicitly suppresses the saved actor. Agents
+and wrappers can continue to set their own actor without changing the developer
+preference. Without setup, writes still allow an empty actor and claims still
+require one, as before. An invalid preference blocks writes that need its actor;
+an explicit actor bypasses it. Read-only commands and `init` do not need it.
+
+Setup creates the preference with private permissions and never replaces an
+existing file. Repeating setup with the same actor leaves comments and unknown
+settings untouched. To change a saved actor, edit that file explicitly or choose
+a different `--user-config` path; a conflicting setup reports an error. Setup
+never initializes or migrates a store, changes claims, adds hooks, edits shell
+profiles or configures Git remotes. Project fields, views and board settings
+remain in `.work/config.yaml`.
+
 ## Quick start
 
 ```sh
+work setup --actor alice                     # optional user preference; once per developer
 work init                                   # create .work/ in $PWD
 work new "Ship the parser" priority=P1 label=api next="write tests"
 work set W-0001 link+=https://example.com/pr/1 next=   # empty value deletes
-export WORK_ACTOR=alice
 work claim W-0001                           # alice holds it; expires in 4h by default
 work ask W-0001 "Merge now?" --to owner --options "merge|wait"
 work answer W-0001 1                        # picks "merge", item unblocks
@@ -35,14 +71,15 @@ work board                                  # static HTML page, .work/board.html
 Global flags: `--store PATH` (used verbatim; default `.work`, which in a
 linked git worktree means the main worktree's `.work`, see
 [One store per repository](#one-store-per-repository); env `WORK_STORE`),
-`--actor NAME` (env `WORK_ACTOR`; recorded as `updated_by`, used by
-claims), `--json` (machine-readable output, every payload carries
+`--actor NAME` (env `WORK_ACTOR`, then the saved user actor; recorded as
+`updated_by`, used by claims), `--user-config PATH` (env `WORK_USER_CONFIG`), `--json` (machine-readable output, every payload carries
 `schema_version: "v2"`).
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
+| `setup` | save a user-local default actor; accepts global `--actor`, `WORK_ACTOR`, `--user-config`; leaves existing preferences and stores alone |
 | `init` | create `.work/` with `config.yaml`, `.gitignore`, `items/`; existing files are left alone |
 | `new "<title>" [k=v ...]` | create the next `W-NNNN` with status `ready`; `--batch` reads JSONL from stdin (below) |
 | `set <id> k=v ... [--if-match rev]` | change fields (see assignments below); `--if-match` refuses a stale write; `--batch` reads JSONL from stdin |

@@ -177,7 +177,9 @@ main() {
 Next steps:
 
   1. Ensure $PREFIX is on PATH.
-  2. Try: work init && work inbox add "first capture"
+  2. Inspect available commands: work --help
+  3. On versions with setup: work setup --actor YOUR_NAME
+  4. In a project: work init && work new "first capture"
 EOF
     log "install complete" "prefix=$PREFIX"
 }

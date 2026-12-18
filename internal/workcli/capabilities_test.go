@@ -79,7 +79,7 @@ func TestCapabilitiesJSON(t *testing.T) {
 	}
 
 	global := capabilityNames(t, m, "global_flags")
-	for _, want := range []string{"help", "verbose", "no-color", "json", "store", "actor", "version"} {
+	for _, want := range []string{"help", "verbose", "no-color", "json", "store", "actor", "user-config", "version"} {
 		if !global[want] {
 			t.Errorf("global_flags lacks --%s", want)
 		}
@@ -87,7 +87,7 @@ func TestCapabilitiesJSON(t *testing.T) {
 
 	commands := capabilityCommands(t, m)
 	wantCommands := []string{
-		"init", "new", "set", "done", "claim", "release", "ask", "answer",
+		"setup", "init", "new", "set", "done", "claim", "release", "ask", "answer",
 		"ls", "view", "show", "brief", "history", "check", "board", "stores", "migrate",
 		"version", "capabilities",
 	}
