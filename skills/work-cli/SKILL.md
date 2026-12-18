@@ -27,7 +27,8 @@ These apply to every command and may come before or after it.
 | Flag | Meaning |
 | --- | --- |
 | `--store PATH` | store directory, used verbatim (default `.work`; in a linked git worktree the main worktree's `.work`; env `WORK_STORE`) |
-| `--actor NAME` | who is acting (env `WORK_ACTOR`); recorded as `updated_by`, used by claims |
+| `--actor NAME` | who is acting; overrides `WORK_ACTOR` and the saved user actor; recorded as `updated_by`, used by claims |
+| `--user-config PATH` | user preference file (env `WORK_USER_CONFIG`; default OS user config directory/work/config.yaml) |
 | `--json` | machine-readable output; every payload carries `schema_version: "v2"` |
 | `-v`, `--verbose` | debug logs |
 | `--no-color` | disable colorized output |
@@ -51,8 +52,9 @@ already covers `.lock`, `.*.tmp`, `.W-*.id` and `board.html`.
 
 ## Rules
 
-- Pass `--actor <name>` (or set `WORK_ACTOR`) on every write. Without it a
-  write is not checked against claims.
+- Select an actor on writes: `--actor <name>` overrides `WORK_ACTOR`, then
+  the saved user preference. Agents use their assigned actor explicitly so
+  they do not inherit the developer's identity or claims.
 - Write through `work new` / `work set` / `work done` and the other write
   commands below. Do not hand-edit item files unless `work` cannot express
   the change; run `work check` afterwards.
@@ -72,6 +74,8 @@ already covers `.lock`, `.*.tmp`, `.W-*.id` and `board.html`.
 ### Set up and inspect the CLI
 
 ```sh
+work setup --actor alice     # optional developer default; no store needed
+work setup --json            # reuse/inspect saved actor without rewriting
 work init                    # create .work/ (config.yaml, .gitignore, items/)
 work version                 # build metadata; also: work --version
 work --json version          # same, as JSON
@@ -79,7 +83,15 @@ work capabilities            # command and flag surface, human-readable
 work capabilities --json     # same, as JSON; needs no store
 ```
 
-`work init` leaves existing files alone.
+`work init` leaves existing files alone. `work setup` is offline and
+noninteractive: a new preference needs `--actor` or `WORK_ACTOR`, never an
+inferred account. The default user file is `~/.config/work/config.yaml` on
+Linux (`XDG_CONFIG_HOME` wins) or `~/Library/Application Support/work/config.yaml`
+on macOS. `--user-config PATH` / `WORK_USER_CONFIG` select another file.
+Setup creates a private file containing `actor`, never replaces one, and leaves
+stores and shell profiles alone. A conflicting actor requires an explicit file
+edit or another path. `--actor=` suppresses the saved actor; without setup the
+old empty-actor behavior remains, and claims still need an actor.
 
 ### Create and change items
 

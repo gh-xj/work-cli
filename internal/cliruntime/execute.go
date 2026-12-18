@@ -27,7 +27,7 @@ type Options struct {
 	Stdout    io.Writer
 	Stderr    io.Writer
 	Vars      map[string]string
-	BeforeRun func()
+	BeforeRun func(*kong.Context) error
 }
 
 func Execute(opts Options) int {
@@ -71,7 +71,10 @@ func Execute(opts Options) int {
 		return appctx.ExitUsage
 	}
 	if opts.BeforeRun != nil {
-		opts.BeforeRun()
+		if err := opts.BeforeRun(ctx); err != nil {
+			fmt.Fprintln(stderr, err)
+			return appctx.ResolveExitCode(err)
+		}
 	}
 	if err := ctx.Run(opts.Root); err != nil {
 		if msg := err.Error(); msg != "" {
