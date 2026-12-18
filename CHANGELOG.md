@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.10.0 — 2026-12-18
+
+### Added
+
+- `work setup --actor NAME`: save a default actor for this user without
+  initializing a store. The preference lives in a private file in the OS user
+  config directory (`work/config.yaml`), or at `--user-config PATH` /
+  `WORK_USER_CONFIG`. Setup never replaces an existing file; repeating it
+  with the same actor leaves the file untouched. (#26)
+- Actor precedence for writes and claims: `--actor` > non-empty
+  `WORK_ACTOR` > saved user actor > empty. `--actor=` suppresses the saved
+  actor. Without setup, behavior is unchanged; read-only commands and `init`
+  never read the preference.
+
+### Changed
+
+- `install.sh` next steps name current commands (`work setup`, `work new`)
+  instead of the removed `inbox add`.
+
 ## v0.9.0 — 2026-12-17
 
 ### Added
